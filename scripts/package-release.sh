@@ -162,11 +162,6 @@ fi
 os_arch=$(host_label)
 archive=$repository/dist/rcc-${os_arch}-${version}.zip
 
-if ! command -v zip >/dev/null 2>&1; then
-    echo "zip is required to create $archive" >&2
-    exit 69
-fi
-
 echo "fetching pinned LLVM, musl, and glibc archives into $archive_cache"
 RCC_ARCHIVE_CACHE=$archive_cache "$script_directory/fetch-pinned-archives.sh"
 
@@ -206,11 +201,13 @@ rcc_name=$(basename "$rcc")
 install -m 755 "$cargo_rcc" "$bin_dir/$cargo_rcc_name"
 install -m 755 "$rcc" "$bin_dir/$rcc_name"
 
-rm -f "$archive"
-(
-    CDPATH= cd -- "$bin_dir"
-    zip -X "$archive" "$cargo_rcc_name" "$rcc_name"
-)
+python3 "$script_directory/release-zip.py" "$archive" "$bin_dir/$cargo_rcc_name" "$bin_dir/$rcc_name"
 
 echo "release binaries: $bin_dir/$cargo_rcc_name $bin_dir/$rcc_name"
 echo "release archive: $archive"
+
+python3 "$script_directory/release-sbom.py" "$archive"
+if [ -n "${RCC_RELEASE_SIGNING_KEY:-}" ]; then
+    inventory=${archive%.zip}.cdx.json
+    openssl dgst -sha256 -sign "$RCC_RELEASE_SIGNING_KEY" -out "$inventory.sig" "$inventory"
+fi

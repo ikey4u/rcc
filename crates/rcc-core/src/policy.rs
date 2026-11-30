@@ -415,6 +415,13 @@ fn restates_injected_clang_target(
     if injected_targets.contains(user) {
         return true;
     }
+    // cc-rs uses Rust's vendor spelling for the x86_64 MinGW GNU ABI.
+    // Keep the profile-injected Clang target as the only effective flag.
+    if user == "x86_64-pc-windows-gnu"
+        && injected_targets.contains("x86_64-w64-windows-gnu")
+    {
+        return true;
+    }
     let Some(user_family) = darwin_clang_target_family(user) else {
         return false;
     };
@@ -1820,6 +1827,32 @@ mod tests {
             prepared.arguments,
             os(&["--target=trusted", "--sysroot=/trusted", "-c", "source.c"])
         );
+    }
+
+    #[test]
+    fn accepts_cc_rs_mingw_vendor_spelling_only_for_same_abi() {
+        let injected = ["--target=x86_64-w64-windows-gnu".into()];
+        let invocation = prepare_invocation(
+            &os(&["--target=x86_64-pc-windows-gnu", "-c", "a.c"]),
+            &injected,
+            Path::new("."),
+        )
+        .unwrap();
+        assert_eq!(
+            invocation.arguments,
+            os(&["--target=x86_64-w64-windows-gnu", "-c", "a.c"])
+        );
+        for target in [
+            "--target=x86_64-pc-windows-msvc",
+            "--target=aarch64-pc-windows-gnu",
+        ] {
+            assert!(prepare_invocation(
+                &os(&[target]),
+                &injected,
+                Path::new(".")
+            )
+            .is_err());
+        }
     }
 
     #[test]

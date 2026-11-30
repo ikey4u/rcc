@@ -1,0 +1,157 @@
+{
+  "ran_at": "2026-11-30T14:40:38.128258+00:00",
+  "runner_os": "27.0.1",
+  "runner_arch": "arm64",
+  "python": "3.9.5",
+  "projects": [
+    {
+      "project": "zstd",
+      "source": {
+        "version": "1.5.7",
+        "archive": "zstd.tar.gz",
+        "url": "https://codeload.github.com/facebook/zstd/tar.gz/refs/tags/v1.5.7",
+        "sha256": "37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3",
+        "build_system": "GNU Make"
+      },
+      "host": "Linux-6.12.107+deb13-amd64-x86_64-with-glibc2.41",
+      "profile": "macos-aarch64",
+      "target": "aarch64-apple-darwin",
+      "identity": "4e1faddae8cc92ce55871401386df0d9c3970754ba4dc82f07a80ce370e981ed",
+      "rcc_version": "rcc 0.2.0-9faad7d+dirty",
+      "rcc_sha256": "bad7234a54868547b268c5dabff6829c28d0ef73e7e0a944a44bd064cecd1ce6",
+      "binaries": {
+        "zstd": "d018e85317f93c0faa522b296abba4f04a5b871cfd3268a5ab59f9f205a30331"
+      },
+      "check": "round trip of 262144 bytes via 292 compressed bytes",
+      "result": "passed"
+    },
+    {
+      "project": "xz",
+      "source": {
+        "version": "5.8.1",
+        "archive": "xz.tar.xz",
+        "url": "https://deb.debian.org/debian/pool/main/x/xz-utils/xz-utils_5.8.1.orig.tar.xz",
+        "sha256": "0b54f79df85912504de0b14aec7971e3f964491af1812d83447005807513cd9e",
+        "build_system": "Autoconf + Automake + Libtool"
+      },
+      "host": "Linux-6.12.107+deb13-amd64-x86_64-with-glibc2.41",
+      "profile": "macos-aarch64",
+      "target": "aarch64-apple-darwin",
+      "identity": "4e1faddae8cc92ce55871401386df0d9c3970754ba4dc82f07a80ce370e981ed",
+      "rcc_version": "rcc 0.2.0-9faad7d+dirty",
+      "rcc_sha256": "bad7234a54868547b268c5dabff6829c28d0ef73e7e0a944a44bd064cecd1ce6",
+      "binaries": {
+        "xz": "6ad98f47e3c660acd3ddaea0abab7058f619023400c687474ed060a55169cd4c"
+      },
+      "check": "round trip of 262144 bytes via 412 compressed bytes",
+      "result": "passed"
+    },
+    {
+      "project": "protobuf",
+      "source": {
+        "version": "3.20.3",
+        "archive": "protobuf.tar.gz",
+        "url": "https://codeload.github.com/protocolbuffers/protobuf/tar.gz/refs/tags/v3.20.3",
+        "sha256": "9c0fd39c7a08dff543c643f0f4baf081988129a411b977a07c46221793605638",
+        "build_system": "CMake + Ninja"
+      },
+      "host": "Linux-6.12.107+deb13-amd64-x86_64-with-glibc2.41",
+      "profile": "macos-aarch64",
+      "target": "aarch64-apple-darwin",
+      "identity": "4e1faddae8cc92ce55871401386df0d9c3970754ba4dc82f07a80ce370e981ed",
+      "rcc_version": "rcc 0.2.0-9faad7d+dirty",
+      "rcc_sha256": "bad7234a54868547b268c5dabff6829c28d0ef73e7e0a944a44bd064cecd1ce6",
+      "binaries": {
+        "protoc": "b164c1f884cf6a8f150aa7138d320bb5f0c3ece95c566d42047a97985f0414f6"
+      },
+      "check": "C++ generation, descriptor generation, known wire encoding and decoding",
+      "result": "passed"
+    },
+    {
+      "project": "webp",
+      "source": {
+        "version": "1.5.0",
+        "archive": "webp.tar.gz",
+        "url": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.5.0.tar.gz",
+        "sha256": "7d6fab70cf844bf6769077bd5d7a74893f8ffd4dfb42861745750c63c2a5c92c",
+        "build_system": "CMake + Unix Makefiles"
+      },
+      "host": "Linux-6.12.107+deb13-amd64-x86_64-with-glibc2.41",
+      "profile": "macos-aarch64",
+      "target": "aarch64-apple-darwin",
+      "identity": "4e1faddae8cc92ce55871401386df0d9c3970754ba4dc82f07a80ce370e981ed",
+      "rcc_version": "rcc 0.2.0-9faad7d+dirty",
+      "rcc_sha256": "bad7234a54868547b268c5dabff6829c28d0ef73e7e0a944a44bd064cecd1ce6",
+      "binaries": {
+        "cwebp": "cba3cea72ebed2f2232ad3f3a789e50c46d30183d7970bf734fdc14f151a6338",
+        "dwebp": "0fbd38ec01dc66c2f46a174ee594dfae42b7781741733a2a5ddba9352859952b"
+      },
+      "check": "lossless encode/decode and exact RGB comparison for 4 pixels",
+      "result": "passed"
+    },
+    {
+      "project": "freetype",
+      "source": {
+        "version": "2.13.3",
+        "archive": "freetype.tar.gz",
+        "url": "https://codeload.github.com/freetype/freetype/tar.gz/refs/tags/VER-2-13-3",
+        "sha256": "bc5c898e4756d373e0d991bab053036c5eb2aa7c0d5c67e8662ddc6da40c4103",
+        "build_system": "Meson + Ninja"
+      },
+      "host": "Linux-6.12.107+deb13-amd64-x86_64-with-glibc2.41",
+      "profile": "macos-aarch64",
+      "target": "aarch64-apple-darwin",
+      "identity": "4e1faddae8cc92ce55871401386df0d9c3970754ba4dc82f07a80ce370e981ed",
+      "rcc_version": "rcc 0.2.0-9faad7d+dirty",
+      "rcc_sha256": "bad7234a54868547b268c5dabff6829c28d0ef73e7e0a944a44bd064cecd1ce6",
+      "binaries": {
+        "ft-glyph": "73e73da4d3084923d61a754848b5f3a7b2846d5fc170595af4229843376df34c"
+      },
+      "check": "BDF face open, size selection, glyph lookup, rendering and bitmap check",
+      "result": "passed"
+    },
+    {
+      "project": "ffmpeg",
+      "source": {
+        "version": "7.1.2",
+        "archive": "ffmpeg-7.1.2.tar.xz",
+        "url": "https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz",
+        "sha256": "089bc60fb59d6aecc5d994ff530fd0dcb3ee39aa55867849a2bbc4e555f9c304",
+        "build_system": "FFmpeg configure + GNU Make"
+      },
+      "host": "Linux-6.12.107+deb13-amd64-x86_64-with-glibc2.41",
+      "profile": "macos-aarch64",
+      "target": "aarch64-apple-darwin",
+      "identity": "4e1faddae8cc92ce55871401386df0d9c3970754ba4dc82f07a80ce370e981ed",
+      "rcc_version": "rcc 0.2.0-9faad7d+dirty",
+      "rcc_sha256": "bad7234a54868547b268c5dabff6829c28d0ef73e7e0a944a44bd064cecd1ce6",
+      "binaries": {
+        "ffmpeg": "23c5ad4a98f6db4238e6bd94244bab8d8913297314c5777036dedad9879a42cd",
+        "ffprobe": "eea8b0810d2412b9e8efb83a6fbbc4f21327dbb3e2108533e8ffc6caba60ca57"
+      },
+      "check": "WAV stream metadata, exact PCM samples and three lossless FFV1 frames",
+      "result": "passed"
+    },
+    {
+      "project": "pdfium",
+      "source": {
+        "version": "47ca692c8150cb39abef5737e866b91e6a105b80",
+        "archive": "pdfium-47ca692.tar.gz",
+        "url": "https://codeload.github.com/chromium/pdfium/tar.gz/47ca692c8150cb39abef5737e866b91e6a105b80",
+        "sha256": "715aad958df891303362d87973acd474fc85667e81c08dacf0ddd0ec370c0c1e",
+        "build_system": "GN + Ninja"
+      },
+      "host": "Linux-6.12.107+deb13-amd64-x86_64-with-glibc2.41",
+      "profile": "macos-aarch64",
+      "target": "aarch64-apple-darwin",
+      "identity": "4e1faddae8cc92ce55871401386df0d9c3970754ba4dc82f07a80ce370e981ed",
+      "rcc_version": "rcc 0.2.0-9faad7d+dirty",
+      "rcc_sha256": "bad7234a54868547b268c5dabff6829c28d0ef73e7e0a944a44bd064cecd1ce6",
+      "binaries": {
+        "pdf-render": "897120dd9a460d37c9238226063bb92a941a608aeab719e95e43deeeb94003a4"
+      },
+      "check": "parse PDF, verify one 32x32 page, render and check red and white pixels",
+      "result": "passed"
+    }
+  ]
+}

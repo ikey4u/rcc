@@ -317,7 +317,8 @@ fn windows_profile(rust_target: &str) -> Option<&'static str> {
 
 fn canonical_rust_target(target: &str) -> Result<String> {
     match target {
-        "linux-x86_64-gnu"
+        "x86_64-unknown-linux-gnu.2.17"
+        | "linux-x86_64-gnu"
         | "linux-x64-gnu"
         | LINUX_X64_GNU
         | LINUX_X64_GNU_PROFILE => {
@@ -329,7 +330,8 @@ fn canonical_rust_target(target: &str) -> Result<String> {
         | LINUX_X64_MUSL_PROFILE => {
             return Ok(LINUX_X64_MUSL.to_owned());
         }
-        "linux-aarch64-gnu"
+        "aarch64-unknown-linux-gnu.2.17"
+        | "linux-aarch64-gnu"
         | "linux-arm64-gnu"
         | LINUX_AARCH64_GNU
         | LINUX_AARCH64_GNU_PROFILE => {
@@ -373,7 +375,7 @@ fn canonical_rust_target(target: &str) -> Result<String> {
         // Zig cargo-zigbuild uses *.gnu.2.17 / *.gnu.2.28 as a glibc floor.
         // That is not a rustc triple. RCC's gnu profile is always 2.17.
         bail!(
-            "cargo-rcc uses rustc triples, not Zig glibc suffixes; \
+            "unsupported glibc baseline (only .2.17 is available); \
              got {target}, use {LINUX_X64_GNU} or {LINUX_AARCH64_GNU}"
         );
     }
@@ -503,7 +505,9 @@ fn execute_rcc(
     targets: &[String],
     mut cargo: Command,
 ) -> Result<()> {
-    let host = detect_rustc_host()?;
+    let config = cargo_config2::Config::load()?;
+    let compiler = config.rustc();
+    let host = detect_rustc_host(compiler)?;
     let host_profile = host_profile_for(&host)?;
     let rust_targets = if targets.is_empty() {
         vec![host.clone()]
@@ -558,6 +562,7 @@ fn execute_rcc(
         &manifest,
         &plans,
         rcc_args.cache_dir.as_deref(),
+        compiler,
     )?;
     spawn_cargo(cargo)
 }
@@ -696,8 +701,9 @@ fn which(name: &str) -> Result<PathBuf> {
     bail!("{name} is not on PATH")
 }
 
-fn detect_rustc_host() -> Result<String> {
-    let output = Command::new("rustc")
+fn detect_rustc_host(compiler: &cargo_config2::PathAndArgs) -> Result<String> {
+    let output = Command::new(&compiler.path)
+        .args(&compiler.args)
         .arg("-vV")
         .output()
         .context("failed to run rustc -vV")?;
@@ -737,6 +743,7 @@ fn apply_rcc_environment(
     manifest: &EnvironmentManifest,
     plans: &[TargetPlan],
     cache_dir: Option<&Path>,
+    compiler: &cargo_config2::PathAndArgs,
 ) -> Result<()> {
     for (name, value) in &manifest.variables {
         cargo.env(name, value);
@@ -780,7 +787,8 @@ fn apply_rcc_environment(
         );
         cargo.env(&linker_key, cc);
 
-        let unwind_dir = isolate_rustc_unwind(&plan.rust_target, cache_dir)?;
+        let unwind_dir =
+            isolate_rustc_unwind(&plan.rust_target, cache_dir, compiler)?;
         let mut rustflags = plan.rustflags.clone();
         if plan.rust_target == manifest.target.target_triple {
             let variable =
@@ -801,8 +809,12 @@ fn apply_rcc_environment(
             }
         }
         if plan.runtime_contract == RUSTC_LINUX_GNU_V0 {
-            let compat_obj =
-                ensure_glibc217_compat(cache_dir, cc, &plan.rust_target)?;
+            let compat_obj = ensure_glibc217_compat(
+                cache_dir,
+                cc,
+                &plan.rust_target,
+                &manifest.target.toolchain_identity,
+            )?;
             rustflags.push("-C".into());
             rustflags.push(format!("link-arg={}", compat_obj.display()));
         }
@@ -875,55 +887,45 @@ fn ensure_glibc217_compat(
     cache_dir: Option<&Path>,
     cc: &str,
     rust_target: &str,
+    identity: &str,
 ) -> Result<PathBuf> {
-    const VERSION: &str = "1";
+    const FLAGS: &[&str] = &["-c", "-O2", "-fPIC", "-fvisibility=hidden"];
     let source = include_str!("../compat/glibc217_compat.c");
-    let root = cache_dir
-        .map(Path::to_path_buf)
-        .or_else(|| env::var_os("RCC_CACHE_DIR").map(PathBuf::from))
-        .unwrap_or_else(|| env::temp_dir().join("rcc-glibc217-compat"));
-    let dir = root.join("glibc217-compat").join(VERSION).join(rust_target);
-    fs::create_dir_all(&dir).with_context(|| {
-        format!(
-            "failed to create glibc 2.17 compat directory {}",
-            dir.display()
-        )
-    })?;
-    let src = dir.join("glibc217_compat.c");
-    let obj = dir.join("rcc_glibc217_compat.o");
-    if obj.is_file()
-        && src.is_file()
-        && fs::read_to_string(&src).is_ok_and(|existing| existing == source)
-    {
-        return Ok(obj);
-    }
-    fs::write(&src, source).with_context(|| {
-        format!("failed to write glibc 2.17 compat source {}", src.display())
-    })?;
-    let output = Command::new(cc)
-        .args(["-c", "-O2", "-fPIC", "-fvisibility=hidden", "-o"])
-        .arg(&obj)
-        .arg(&src)
-        .output()
-        .with_context(|| format!("failed to invoke RCC cc ({cc})"))?;
-    if !output.status.success() {
-        bail!(
-            "failed to compile glibc 2.17 compat object:\n{}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-    if !obj.is_file() {
-        bail!("RCC cc did not produce {}", obj.display());
-    }
-    Ok(obj)
+    let key = serde_json::to_vec(&(identity, cc, rust_target, FLAGS, source))?;
+    let dir = adapter_cache(cache_dir)
+        .join("glibc217-compat")
+        .join(rcc_core::digest::bytes_sha256(&key));
+    publish_artifact(&dir, "rcc_glibc217_compat.o", |stage| {
+        let src = stage.join("glibc217_compat.c");
+        let obj = stage.join("rcc_glibc217_compat.o");
+        fs::write(&src, source)?;
+        let output = Command::new(cc)
+            .args(FLAGS)
+            .arg("-o")
+            .arg(&obj)
+            .arg(&src)
+            .output()
+            .with_context(|| format!("failed to invoke RCC cc ({cc})"))?;
+        if !output.status.success() {
+            bail!(
+                "failed to compile glibc 2.17 compat object:\n{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+        if !obj.is_file() {
+            bail!("RCC cc did not produce {}", obj.display());
+        }
+        Ok(())
+    })
 }
 
 fn isolate_rustc_unwind(
     rust_target: &str,
     cache_dir: Option<&Path>,
+    compiler: &cargo_config2::PathAndArgs,
 ) -> Result<Option<PathBuf>> {
-    let sysroot = rustc_sysroot()?;
+    let sysroot = rustc_sysroot(compiler)?;
     let libunwind = sysroot
         .join("lib/rustlib")
         .join(rust_target)
@@ -940,24 +942,51 @@ fn isolate_rustc_unwind(
         return Ok(None);
     }
 
-    let root = cache_dir
-        .map(Path::to_path_buf)
-        .or_else(|| env::var_os("RCC_CACHE_DIR").map(PathBuf::from))
-        .unwrap_or_else(|| env::temp_dir().join("rcc-rustc-unwind"));
-    let isolated = root.join("rustc-unwind").join(rust_target);
-    fs::create_dir_all(&isolated).with_context(|| {
-        format!(
-            "failed to create rustc unwind search path {}",
-            isolated.display()
-        )
+    let data = fs::read(&libunwind)?;
+    let dir = adapter_cache(cache_dir)
+        .join("rustc-unwind")
+        .join(rcc_core::digest::bytes_sha256(&data));
+    publish_artifact(&dir, "libunwind.a", |stage| {
+        fs::write(stage.join("libunwind.a"), &data)?;
+        Ok(())
     })?;
-    let dest = isolated.join("libunwind.a");
-    sync_file(&libunwind, &dest)?;
-    Ok(Some(isolated))
+    Ok(Some(dir))
 }
 
-fn rustc_sysroot() -> Result<PathBuf> {
-    let output = Command::new("rustc")
+fn adapter_cache(explicit: Option<&Path>) -> PathBuf {
+    explicit
+        .map(Path::to_owned)
+        .or_else(|| env::var_os("RCC_CACHE_DIR").map(PathBuf::from))
+        .unwrap_or_else(|| env::temp_dir().join("rcc-adapter"))
+}
+
+fn publish_artifact(
+    dir: &Path,
+    name: &str,
+    build: impl FnOnce(&Path) -> Result<()>,
+) -> Result<PathBuf> {
+    let output = dir.join(name);
+    if output.is_file() {
+        return Ok(output);
+    }
+    let parent = dir.parent().context("missing cache parent")?;
+    fs::create_dir_all(parent)?;
+    let stage = tempfile::tempdir_in(parent)?;
+    build(stage.path())?;
+    if !stage.path().join(name).is_file() {
+        bail!("missing staged artifact {name}");
+    }
+    if let Err(error) = fs::rename(stage.path(), dir) {
+        if !output.is_file() {
+            return Err(error.into());
+        }
+    }
+    Ok(output)
+}
+
+fn rustc_sysroot(compiler: &cargo_config2::PathAndArgs) -> Result<PathBuf> {
+    let output = Command::new(&compiler.path)
+        .args(&compiler.args)
         .args(["--print", "sysroot"])
         .output()
         .context("failed to run rustc --print sysroot")?;
@@ -973,37 +1002,39 @@ fn rustc_sysroot() -> Result<PathBuf> {
     Ok(PathBuf::from(sysroot))
 }
 
-fn sync_file(source: &Path, destination: &Path) -> Result<()> {
-    if destination.is_file() {
-        let source_meta = fs::metadata(source)?;
-        let destination_meta = fs::metadata(destination)?;
-        if source_meta.len() == destination_meta.len()
-            && source_meta.modified().ok() == destination_meta.modified().ok()
-        {
-            return Ok(());
-        }
-        fs::remove_file(destination).with_context(|| {
-            format!("failed to replace {}", destination.display())
-        })?;
-    }
-    match fs::hard_link(source, destination) {
-        Ok(()) => Ok(()),
-        Err(_) => {
-            fs::copy(source, destination).with_context(|| {
-                format!(
-                    "failed to copy {} to {}",
-                    source.display(),
-                    destination.display()
-                )
-            })?;
-            Ok(())
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn resolves_configured_rustc_for_sysroot() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let config = root.path().join(".cargo");
+        let nested = root.path().join("member");
+        fs::create_dir(&config).unwrap();
+        fs::create_dir(&nested).unwrap();
+        fs::write(
+            config.join("config.toml"),
+            "[build]\nrustc = './custom-rustc'\n",
+        )
+        .unwrap();
+        let executable = root.path().join("custom-rustc");
+        fs::write(&executable, "#!/bin/sh\n[ \"$1 $2\" = '--print sysroot' ] && echo /custom/sysroot\n").unwrap();
+        fs::set_permissions(executable, fs::Permissions::from_mode(0o755))
+            .unwrap();
+        let config = cargo_config2::Config::load_with_options(
+            nested,
+            cargo_config2::ResolveOptions::default()
+                .env(Vec::<(String, String)>::new()),
+        )
+        .unwrap();
+        assert_eq!(
+            rustc_sysroot(config.rustc()).unwrap(),
+            Path::new("/custom/sysroot")
+        );
+    }
 
     #[test]
     fn maps_linux_x64_aliases_to_musl() {
@@ -1260,16 +1291,47 @@ mod tests {
     }
 
     #[test]
-    fn rejects_zig_glibc_suffixes() {
+    fn maps_exact_glibc_baseline() {
+        for triple in [LINUX_X64_GNU, LINUX_AARCH64_GNU] {
+            assert_eq!(
+                canonical_rust_target(&format!("{triple}.2.17")).unwrap(),
+                triple
+            );
+        }
+    }
+
+    #[test]
+    fn concurrent_cache_publish_after_failure() {
+        let parent = tempfile::tempdir().unwrap();
+        let dir = parent.path().join("entry");
+        assert!(
+            publish_artifact(&dir, "obj", |_| bail!("interrupted")).is_err()
+        );
+        let barrier = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    let path = publish_artifact(&dir, "obj", |stage| {
+                        barrier.wait();
+                        fs::write(stage.join("obj"), b"complete")?;
+                        Ok(())
+                    })
+                    .unwrap();
+                    assert_eq!(fs::read(path).unwrap(), b"complete");
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn rejects_unsupported_zig_glibc_suffixes() {
         for query in [
-            "x86_64-unknown-linux-gnu.2.17",
             "x86_64-unknown-linux-gnu.2.28",
             "x86_64-unknown-linux-gnu.2.12",
-            "aarch64-unknown-linux-gnu.2.17",
         ] {
             let error = plan_for_rust_target(query, None).unwrap_err();
             assert!(
-                error.to_string().contains("not Zig glibc suffixes"),
+                error.to_string().contains("unsupported glibc baseline"),
                 "{query}: {error}"
             );
         }

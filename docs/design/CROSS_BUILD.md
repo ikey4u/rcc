@@ -83,9 +83,35 @@ cross-build defect:
   (`xt_CONNMARK.h` vs `xt_connmark.h`). RCC materializes views **per profile**
   (only the requested profile's sysroot plus the shared payload), so a
   macOS/Windows view never unpacks a foreign Linux sysroot and never collides on
-  APFS/NTFS. (Compiling *for* a Linux glibc target on a case-insensitive host is
-  the one combination that still cannot be represented.)
+  APFS/NTFS. For a Linux glibc profile, put `RCC_CACHE_DIR` on a case-sensitive
+  filesystem so both kernel headers can be extracted.
 - **Apple SDK TBD version**: `ld64.lld` (LLVM 22.1.8) cannot parse a much newer
   Xcode SDK's `.tbd` stubs ("unknown architecture"). Point `RCC_APPLE_SDK_ROOT`
   (or `$RCC_HOME_DIR/vendor/macos`) at an SDK contemporary with LLVM 22, such as
-  the staged MacOSX11.3 SDK.
+  the staged MacOSX11.3 SDK, or prepare the SDK 27 copy described below.
+
+### SDK 27 and LLVM 22
+
+LLVM 22's TAPI v4 reader rejects the new `arm64e.x1` target in the macOS 27 SDK before linking ordinary ARM64 binaries. For the standard ARM64 profile, stage an SDK copy in a fresh directory. The staging script keeps the ordinary target declarations and fails on a group that would lose all its targets. It preserves SDK headers, framework symlinks and exported symbol lists.
+
+```sh
+out=$(mktemp -d "$PWD/dist/macos-host.XXXXXXXX")
+sdk="${ZSDK_ROOT:?set ZSDK_ROOT to your zsdk checkout}/macos/27.0/xcode/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.0.sdk"
+python3 scripts/cross/stage-macos-sdk.py "$sdk" "$out/work/MacOSX27.0.sdk"
+export RCC_APPLE_SDK_ROOT="$out/work/MacOSX27.0.sdk"
+export RCC_MACOS_PACK="$PWD/dist/rcc-macos-arm64-cross/llvm-22.1.8-macos-arm64.rccpack"
+export CC_aarch64_apple_darwin="$PWD/inner/llvm-engine-linux/LLVM-22.1.8-Linux-X64/bin/clang"
+export AR_aarch64_apple_darwin="$PWD/inner/llvm-engine-linux/LLVM-22.1.8-Linux-X64/bin/llvm-ar"
+export CFLAGS_aarch64_apple_darwin="-isysroot $RCC_APPLE_SDK_ROOT -mmacosx-version-min=11.0"
+bash scripts/build-macos-arm64-cross.sh "$out"
+sha256sum "$out/rcc"
+```
+
+On the target Mac, compare the controller digest with `shasum -a 256` and verify its signature with `codesign --verify`. Prepare the Mac's own SDK with the same helper, then pass that directory to RCC for builds. A separately supplied Apple SDK stays on each host.
+
+```sh
+python3 scripts/cross/stage-macos-sdk.py "$(xcrun --show-sdk-path)" "$PWD/MacOSX27.0.sdk"
+export RCC_APPLE_SDK_ROOT="$PWD/MacOSX27.0.sdk"
+./rcc cc --profile macos-aarch64 -- tests/fixtures/hello.c -o hello-c
+./hello-c
+```

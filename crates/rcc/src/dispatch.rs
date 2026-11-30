@@ -60,6 +60,14 @@ fn execute_bound_launcher(
     let working_directory =
         env::current_dir().context("failed to determine working directory")?;
     let expanded = expand_response_files(user_arguments, &working_directory)?;
+    // Meson probes the linker through the compiler driver before compiling
+    // anything. Route the standalone query to the profile-bound LLD engine.
+    if matches!(tool_kind, ToolKind::Cc | ToolKind::Cxx)
+        && expanded.as_slice() == [OsString::from("-Wl,--version")]
+    {
+        let linker = bound_launcher_path(&manifest, ToolKind::Linker);
+        return engine::run(ToolKind::Linker, linker.as_os_str(), &[OsString::from("--version")]);
+    }
     if let Some(query) = parse_driver_query(&expanded)? {
         return handle_query(query, &manifest, &root, launcher_path, tool_kind);
     }

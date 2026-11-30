@@ -1,0 +1,123 @@
+name: Release candidate cross-platform probes
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag containing the three candidate zip archives
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [linux-x64, windows-x64, macos-arm64]
+        profile: [linux-x86_64-gnu-glibc217, windows-x86_64-gnu, macos-aarch64, macos-x86_64]
+        include:
+          - host: linux-x64
+            runner: ubuntu-24.04
+          - host: windows-x64
+            runner: windows-2022
+          - host: macos-arm64
+            runner: macos-14
+    runs-on: ${{ (matrix.host == 'linux-x64' && vars.RCC_LINUX_RUNNER) || (matrix.host == 'windows-x64' && vars.RCC_WINDOWS_RUNNER) || matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download and exercise the candidate
+        shell: bash
+        env:
+          TRUSTED_PUBLIC_KEY: ${{ vars.RCC_RELEASE_PUBLIC_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          HOST: ${{ matrix.host }}
+          PROFILE: ${{ matrix.profile }}
+        run: |
+          set -eu
+          gh release download "$TAG" --pattern "rcc-$HOST-*.zip" --dir candidate
+          gh release download "$TAG" --pattern "rcc-$HOST-*.cdx.json" --pattern "rcc-$HOST-*.cdx.json.sig" --dir candidate
+          printf '%s\n' "$TRUSTED_PUBLIC_KEY" > trusted-release.pem
+          python scripts/verify-release.py candidate/*.zip candidate/*.cdx.json candidate/*.sig trusted-release.pem
+          mkdir tools
+          unzip -q candidate/*.zip -d tools
+          suffix=
+          if [[ "$HOST" == windows-* ]]; then suffix=.exe; fi
+          chmod +x "tools/rcc$suffix" "tools/cargo-rcc$suffix"
+          case "$PROFILE" in
+            linux-*) triple=x86_64-unknown-linux-gnu ;;
+            windows-*) triple=x86_64-pc-windows-gnu ;;
+            macos-x86_64) triple=x86_64-apple-darwin ;;
+            macos-aarch64) triple=aarch64-apple-darwin ;;
+          esac
+          rustup target add "$triple"
+          python scripts/release-probe.py build "$PROFILE" evidence --rcc "tools/rcc$suffix" --adapter "tools/cargo-rcc$suffix"
+      - name: Cache verified upstream source archives
+        if: matrix.host == 'linux-x64' && matrix.profile == 'macos-aarch64'
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/rcc/upstream-compat
+          key: upstream-compat-${{ hashFiles('tests/projects/sources.json') }}
+      - name: Cross-build upstream compatibility suite
+        if: matrix.host == 'linux-x64' && matrix.profile == 'macos-aarch64'
+        shell: bash
+        run: |
+          set -eu
+          python tests/projects/build.py --rcc tools/rcc --profile macos-aarch64 \
+            --cache "$HOME/.cache/rcc/upstream-compat" --out upstream-build
+          tar -czf evidence/upstream-compat.tar.gz -C upstream-build .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.host }}-${{ matrix.profile }}
+          path: evidence/
+          if-no-files-found: error
+  execute:
+    needs: build
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [linux-x64, windows-x64, macos-arm64]
+        profile: [linux-x86_64-gnu-glibc217, windows-x86_64-gnu, macos-aarch64, macos-x86_64]
+        include:
+          - profile: linux-x86_64-gnu-glibc217
+            runner: ubuntu-24.04
+          - profile: windows-x86_64-gnu
+            runner: windows-2022
+          - profile: macos-aarch64
+            runner: macos-14
+          - profile: macos-x86_64
+            runner: macos-15-intel
+    runs-on: ${{ (matrix.profile == 'linux-x86_64-gnu-glibc217' && vars.RCC_LINUX_TARGET_RUNNER) || (matrix.profile == 'windows-x86_64-gnu' && vars.RCC_WINDOWS_TARGET_RUNNER) || (matrix.profile == 'macos-aarch64' && vars.RCC_MACOS_TARGET_RUNNER) || (matrix.profile == 'macos-x86_64' && vars.RCC_MACOS_X64_TARGET_RUNNER) || matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-${{ matrix.host }}-${{ matrix.profile }}
+          path: evidence
+      - shell: bash
+        run: |
+          chmod +x evidence/release-probe*
+          python scripts/release-probe.py run evidence
+      - name: Exercise upstream binaries on Apple Silicon
+        if: matrix.host == 'linux-x64' && matrix.profile == 'macos-aarch64'
+        shell: bash
+        run: |
+          set -eu
+          mkdir upstream-build
+          tar -xzf evidence/upstream-compat.tar.gz -C upstream-build
+          python tests/projects/run.py upstream-build evidence/upstream-compat.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && hashFiles('evidence/run.json', 'evidence/upstream-compat.json') != '' }}
+        with:
+          name: receipt-${{ matrix.host }}-${{ matrix.profile }}
+          path: |
+            evidence/run.json
+            evidence/upstream-compat.json
+          if-no-files-found: error

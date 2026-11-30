@@ -1,0 +1,11 @@
+set_default_toolchain("//toolchain:rcc")
+is_linux = false
+is_mac = true
+is_posix = true
+is_win = false
+is_clang = true
+foreach(kind, ["source_set", "static_library", "executable"]) {
+  set_defaults(kind) {
+    configs = [ "//build/config/compiler:chromium_code" ]
+  }
+}

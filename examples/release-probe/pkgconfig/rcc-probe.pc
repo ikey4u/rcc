@@ -1,0 +1,4 @@
+Name: rcc-probe
+Description: Compile-time contract used by the RCC target probe
+Version: 1.0
+Cflags: -DRCC_PKG_OFFSET=2

@@ -1,0 +1,409 @@
+{
+  "controller_build": {
+    "host": "Linux-6.12.107+deb13-amd64-x86_64-with-glibc2.41",
+    "base_commit": "9faad7d20f33c4d6d674615ac0ee920517e18581",
+    "workspace_dirty": true,
+    "version": "rcc 0.2.0-9faad7d+dirty",
+    "sha256": "9ca8c53c51c7fb6fc788c7627c83c66cc5989e0a80e5a3a9959aff78f6945c8c",
+    "zip_sha256": "a69683e50a2242700f6b5f7f8c109a668c0d46601c9f8e855088ac3b1cc38a06",
+    "architecture": "arm64",
+    "format": "Mach-O",
+    "linked_sdk": "27.0",
+    "declared_minimum": "11.0",
+    "sdk_declared_minimum": "12.0",
+    "zsdk_commit": "dcc6421707224f663d4e5eb42843c510b2c1ba8a",
+    "sdk_staging": "3635 TAPI stubs filtered on each host; unmodified standard architecture targets retained",
+    "engine_reused": true,
+    "engine_build_id": "llvm-22.1.8-aarch64-x86-macho-minsizerel-nolto-ca7933e47d3a-cross-linux",
+    "engine_cache_sdk": "11.3",
+    "pack_sha256": "089d7a5f23984b4bec7de3efb5ab3b685932b84a065fb45e7729a54e45bfe747",
+    "pack_origin": "embedded",
+    "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)"
+  },
+  "mac_host": {
+    "os": "macOS 27.0.1 (26A434)",
+    "architecture": "arm64",
+    "controller_host": "aarch64-apple-darwin",
+    "static_engine": true,
+    "toolchain_identity": "e554bad10a48ab39d469aeac146f27f0cef6f836604bb623a187344898374cce",
+    "codesign_verify": [
+      "./rcc: valid on disk",
+      "./rcc: satisfies its Designated Requirement"
+    ],
+    "sdk": "Xcode macOS 27.0",
+    "tools": {
+      "clang": "22.1.8",
+      "lld": "22.1.8",
+      "cmake": "3.31.6",
+      "ninja": "1.11.1.git.kitware.jobserver-1",
+      "meson": "1.7.0",
+      "gn": "2660 (265bd2c1415c)",
+      "make": "3.81",
+      "python": "3.12.16",
+      "llvm_nm": "Apple LLVM 21.0.0"
+    }
+  },
+  "native_fixtures": {
+    "result": "passed",
+    "exit": 0,
+    "c": {
+      "verification": {
+        "profile_id": "macos-aarch64",
+        "valid": true,
+        "report": {
+          "format": "mach-o",
+          "architecture": "aarch64",
+          "size": 49968,
+          "sha256": "1cdcea1572ead56d093926efb8d913e86e89455f65b85630b3e5bc21eac68248"
+        }
+      },
+      "stdout": "rcc-c-ok"
+    },
+    "cxx": {
+      "verification": {
+        "profile_id": "macos-aarch64",
+        "valid": true,
+        "report": {
+          "format": "mach-o",
+          "architecture": "aarch64",
+          "size": 68000,
+          "sha256": "d25d3a147e80a80f0c3687987b2c9f5544d346c660ed539f9802a59e9bfdb23d"
+        }
+      },
+      "stdout": "rcc-cxx-ok:10"
+    },
+    "forbidden_rsp": {
+      "exit": 78,
+      "error": "rcc-tool: forbidden hermetic driver option: --target=x86_64-apple-darwin"
+    }
+  },
+  "cross_fixtures": {
+    "linux-x86_64-gnu-glibc217": {
+      "cc": {
+        "verification": {
+          "profile_id": "linux-x86_64-gnu-glibc217",
+          "valid": true,
+          "report": {
+            "format": "elf",
+            "architecture": "x86_64",
+            "size": 6552,
+            "sha256": "c13d52de1c23440a538ce9bdeefdf186efae990a2fafc80918176a44ab3bbfd6",
+            "elf_file_type": "shared-object",
+            "interpreter": "/lib64/ld-linux-x86-64.so.2",
+            "needed_libraries": [
+              "libc.so.6"
+            ],
+            "contains_glibc_versioned_symbols": true,
+            "glibc_symbol_versions": [
+              "GLIBC_2.2.5"
+            ]
+          }
+        },
+        "execution": "passed",
+        "exit": 0,
+        "stdout": "rcc-c-ok",
+        "host": "Linux-6.12.107+deb13-amd64-x86_64-with-glibc2.41"
+      },
+      "cxx": {
+        "verification": {
+          "profile_id": "linux-x86_64-gnu-glibc217",
+          "valid": true,
+          "report": {
+            "format": "elf",
+            "architecture": "x86_64",
+            "size": 890904,
+            "sha256": "6f7070d407202598a7127fa8ba7b7c1aaa5b125bf04b20f66ea6845248785f70",
+            "elf_file_type": "shared-object",
+            "interpreter": "/lib64/ld-linux-x86-64.so.2",
+            "needed_libraries": [
+              "libm.so.6",
+              "libc.so.6",
+              "ld-linux-x86-64.so.2",
+              "libdl.so.2",
+              "libpthread.so.0"
+            ],
+            "contains_glibc_versioned_symbols": true,
+            "glibc_symbol_versions": [
+              "GLIBC_2.14",
+              "GLIBC_2.16",
+              "GLIBC_2.2.5",
+              "GLIBC_2.3",
+              "GLIBC_2.3.2"
+            ]
+          }
+        },
+        "execution": "passed",
+        "exit": 0,
+        "stdout": "rcc-cxx-ok:10",
+        "host": "Linux-6.12.107+deb13-amd64-x86_64-with-glibc2.41"
+      }
+    },
+    "windows-x86_64-gnu": {
+      "cc": {
+        "verification": {
+          "profile_id": "windows-x86_64-gnu",
+          "valid": true,
+          "report": {
+            "format": "pe",
+            "architecture": "x86_64",
+            "size": 75264,
+            "sha256": "dc42de99b177b512c63da9b5574ab351189728f7d22366621fb8af18e4e7244a",
+            "needed_libraries": [
+              "KERNEL32.dll",
+              "msvcrt.dll"
+            ]
+          }
+        },
+        "execution": "pending"
+      },
+      "cxx": {
+        "verification": {
+          "profile_id": "windows-x86_64-gnu",
+          "valid": true,
+          "report": {
+            "format": "pe",
+            "architecture": "x86_64",
+            "size": 977920,
+            "sha256": "c20703a358b6eca2244d3e29503f9006c110aac853313c0f8f4f3cff8d6faaa7",
+            "needed_libraries": [
+              "KERNEL32.dll",
+              "api-ms-win-crt-stdio-l1-1-0.dll",
+              "api-ms-win-crt-runtime-l1-1-0.dll",
+              "api-ms-win-crt-heap-l1-1-0.dll",
+              "api-ms-win-crt-private-l1-1-0.dll",
+              "api-ms-win-crt-string-l1-1-0.dll",
+              "api-ms-win-crt-environment-l1-1-0.dll",
+              "api-ms-win-crt-time-l1-1-0.dll",
+              "api-ms-win-crt-locale-l1-1-0.dll",
+              "api-ms-win-crt-multibyte-l1-1-0.dll",
+              "api-ms-win-crt-convert-l1-1-0.dll",
+              "api-ms-win-crt-math-l1-1-0.dll"
+            ]
+          }
+        },
+        "execution": "pending"
+      }
+    }
+  },
+  "linux_sysroot_cache": {
+    "default_filesystem_build": "failed",
+    "diagnostic": "failed to create extracted file sysroots/linux-x86_64-gnu-glibc217/usr/include/linux/netfilter/xt_connmark.h: File exists (os error 17)",
+    "case_sensitive_apfs_build": "passed",
+    "exit": 0
+  },
+  "raw_xcode_sdk_probe": {
+    "exit": 1,
+    "diagnostic": [
+      "ld64.lld: error: could not load TAPI file at /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/lib/libSystem.tbd: malformed file",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk/usr/lib/libSystem.tbd:4:20: error: unknown architecture",
+      "                   arm64e.x1-macos, arm64e.x1-maccatalyst ]",
+      "                   ^~~~~~~~~~~~~~~"
+    ]
+  },
+  "upstream_suite": {
+    "ran_at": "2026-11-30T15:12:42.921935+00:00",
+    "runner_os": "27.0.1",
+    "runner_arch": "arm64",
+    "python": "3.12.16",
+    "projects": [
+      {
+        "project": "zstd",
+        "source": {
+          "version": "1.5.7",
+          "archive": "zstd.tar.gz",
+          "url": "https://codeload.github.com/facebook/zstd/tar.gz/refs/tags/v1.5.7",
+          "sha256": "37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3",
+          "build_system": "GNU Make"
+        },
+        "host": "macOS-27.0.1-arm64-arm-64bit",
+        "profile": "macos-aarch64",
+        "target": "aarch64-apple-darwin",
+        "identity": "e554bad10a48ab39d469aeac146f27f0cef6f836604bb623a187344898374cce",
+        "rcc_version": "rcc 0.2.0-9faad7d+dirty",
+        "rcc_sha256": "9ca8c53c51c7fb6fc788c7627c83c66cc5989e0a80e5a3a9959aff78f6945c8c",
+        "binaries": {
+          "zstd": "efe9389ae63e1b8af2a13415046ca1b82af1d1176b0e0c765a8792fef16129cc"
+        },
+        "check": "round trip of 262144 bytes via 292 compressed bytes",
+        "result": "passed"
+      },
+      {
+        "project": "xz",
+        "source": {
+          "version": "5.8.1",
+          "archive": "xz.tar.xz",
+          "url": "https://deb.debian.org/debian/pool/main/x/xz-utils/xz-utils_5.8.1.orig.tar.xz",
+          "sha256": "0b54f79df85912504de0b14aec7971e3f964491af1812d83447005807513cd9e",
+          "build_system": "Autoconf + Automake + Libtool"
+        },
+        "host": "macOS-27.0.1-arm64-arm-64bit",
+        "profile": "macos-aarch64",
+        "target": "aarch64-apple-darwin",
+        "identity": "e554bad10a48ab39d469aeac146f27f0cef6f836604bb623a187344898374cce",
+        "rcc_version": "rcc 0.2.0-9faad7d+dirty",
+        "rcc_sha256": "9ca8c53c51c7fb6fc788c7627c83c66cc5989e0a80e5a3a9959aff78f6945c8c",
+        "binaries": {
+          "xz": "94926cddaf3793929f716511fcd855f0b45c4dee5a8ec70f6d69e04947aefa59"
+        },
+        "check": "round trip of 262144 bytes via 412 compressed bytes",
+        "result": "passed"
+      },
+      {
+        "project": "protobuf",
+        "source": {
+          "version": "3.20.3",
+          "archive": "protobuf.tar.gz",
+          "url": "https://codeload.github.com/protocolbuffers/protobuf/tar.gz/refs/tags/v3.20.3",
+          "sha256": "9c0fd39c7a08dff543c643f0f4baf081988129a411b977a07c46221793605638",
+          "build_system": "CMake + Ninja"
+        },
+        "host": "macOS-27.0.1-arm64-arm-64bit",
+        "profile": "macos-aarch64",
+        "target": "aarch64-apple-darwin",
+        "identity": "e554bad10a48ab39d469aeac146f27f0cef6f836604bb623a187344898374cce",
+        "rcc_version": "rcc 0.2.0-9faad7d+dirty",
+        "rcc_sha256": "9ca8c53c51c7fb6fc788c7627c83c66cc5989e0a80e5a3a9959aff78f6945c8c",
+        "binaries": {
+          "protoc": "9833cc0c67af75aab510ad77914d2f6f46967be013320c7369f454a9a8676bb8"
+        },
+        "check": "C++ generation, descriptor generation, known wire encoding and decoding",
+        "result": "passed"
+      },
+      {
+        "project": "webp",
+        "source": {
+          "version": "1.5.0",
+          "archive": "webp.tar.gz",
+          "url": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.5.0.tar.gz",
+          "sha256": "7d6fab70cf844bf6769077bd5d7a74893f8ffd4dfb42861745750c63c2a5c92c",
+          "build_system": "CMake + Unix Makefiles"
+        },
+        "host": "macOS-27.0.1-arm64-arm-64bit",
+        "profile": "macos-aarch64",
+        "target": "aarch64-apple-darwin",
+        "identity": "e554bad10a48ab39d469aeac146f27f0cef6f836604bb623a187344898374cce",
+        "rcc_version": "rcc 0.2.0-9faad7d+dirty",
+        "rcc_sha256": "9ca8c53c51c7fb6fc788c7627c83c66cc5989e0a80e5a3a9959aff78f6945c8c",
+        "binaries": {
+          "cwebp": "9b0a0c32068734846356b419020c6ea5ba181693c8aded5e0e56d1d89ca2cd2b",
+          "dwebp": "e0d212a85a3dc572eb5c41d66903f2bf9bd9070753c0cda13510775240d7f34f"
+        },
+        "check": "lossless encode/decode and exact RGB comparison for 4 pixels",
+        "result": "passed"
+      },
+      {
+        "project": "freetype",
+        "source": {
+          "version": "2.13.3",
+          "archive": "freetype.tar.gz",
+          "url": "https://codeload.github.com/freetype/freetype/tar.gz/refs/tags/VER-2-13-3",
+          "sha256": "bc5c898e4756d373e0d991bab053036c5eb2aa7c0d5c67e8662ddc6da40c4103",
+          "build_system": "Meson + Ninja"
+        },
+        "host": "macOS-27.0.1-arm64-arm-64bit",
+        "profile": "macos-aarch64",
+        "target": "aarch64-apple-darwin",
+        "identity": "e554bad10a48ab39d469aeac146f27f0cef6f836604bb623a187344898374cce",
+        "rcc_version": "rcc 0.2.0-9faad7d+dirty",
+        "rcc_sha256": "9ca8c53c51c7fb6fc788c7627c83c66cc5989e0a80e5a3a9959aff78f6945c8c",
+        "binaries": {
+          "ft-glyph": "4d87600f7db3c3f9d2e45a6c7c04e9636072435538ae6f75fa37498d291e57c8"
+        },
+        "check": "BDF face open, size selection, glyph lookup, rendering and bitmap check",
+        "result": "passed"
+      },
+      {
+        "project": "ffmpeg",
+        "source": {
+          "version": "7.1.2",
+          "archive": "ffmpeg-7.1.2.tar.xz",
+          "url": "https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz",
+          "sha256": "089bc60fb59d6aecc5d994ff530fd0dcb3ee39aa55867849a2bbc4e555f9c304",
+          "build_system": "FFmpeg configure + GNU Make"
+        },
+        "host": "macOS-27.0.1-arm64-arm-64bit",
+        "profile": "macos-aarch64",
+        "target": "aarch64-apple-darwin",
+        "identity": "e554bad10a48ab39d469aeac146f27f0cef6f836604bb623a187344898374cce",
+        "rcc_version": "rcc 0.2.0-9faad7d+dirty",
+        "rcc_sha256": "9ca8c53c51c7fb6fc788c7627c83c66cc5989e0a80e5a3a9959aff78f6945c8c",
+        "binaries": {
+          "ffmpeg": "d56b5b75ace3d46c06c3d0209c73bf3b6f4f014123585061e5abf8a8791540c0",
+          "ffprobe": "1d80d7dd62544de738a9c4e7a2fced21d16a81e8ee840053afcca7b1c5769cb6"
+        },
+        "check": "WAV stream metadata, exact PCM samples and three lossless FFV1 frames",
+        "result": "passed"
+      },
+      {
+        "project": "pdfium",
+        "source": {
+          "version": "47ca692c8150cb39abef5737e866b91e6a105b80",
+          "archive": "pdfium-47ca692.tar.gz",
+          "url": "https://codeload.github.com/chromium/pdfium/tar.gz/47ca692c8150cb39abef5737e866b91e6a105b80",
+          "sha256": "715aad958df891303362d87973acd474fc85667e81c08dacf0ddd0ec370c0c1e",
+          "build_system": "GN + Ninja"
+        },
+        "host": "macOS-27.0.1-arm64-arm-64bit",
+        "profile": "macos-aarch64",
+        "target": "aarch64-apple-darwin",
+        "identity": "e554bad10a48ab39d469aeac146f27f0cef6f836604bb623a187344898374cce",
+        "rcc_version": "rcc 0.2.0-9faad7d+dirty",
+        "rcc_sha256": "9ca8c53c51c7fb6fc788c7627c83c66cc5989e0a80e5a3a9959aff78f6945c8c",
+        "binaries": {
+          "pdf-render": "6f7c624398d7967b5f81ee441fff6cb9bdc24aae2cfec1cecf1ea95a2cd555fb"
+        },
+        "check": "parse PDF, verify one 32x32 page, render and check red and white pixels",
+        "result": "passed"
+      }
+    ],
+    "exit": 0
+  },
+  "macho_deployment": {
+    "ffmpeg/ffmpeg": {
+      "minos": "11.0",
+      "sdk": "11.0"
+    },
+    "ffmpeg/ffprobe": {
+      "minos": "11.0",
+      "sdk": "11.0"
+    },
+    "freetype/ft-glyph": {
+      "minos": "11.0",
+      "sdk": "11.0"
+    },
+    "pdfium/pdf-render": {
+      "minos": "11.0",
+      "sdk": "11.0"
+    },
+    "protobuf/protoc": {
+      "minos": "11.0",
+      "sdk": "11.0"
+    },
+    "webp/cwebp": {
+      "minos": "11.0",
+      "sdk": "11.0"
+    },
+    "webp/dwebp": {
+      "minos": "11.0",
+      "sdk": "11.0"
+    },
+    "xz/xz": {
+      "minos": "11.0",
+      "sdk": "11.0"
+    },
+    "zstd/zstd": {
+      "minos": "11.0",
+      "sdk": "11.0"
+    }
+  },
+  "retained_candidate": {
+    "sdk": "MacOSX27.0.sdk",
+    "smoke_exit": 0,
+    "stdout": "rcc-c-ok"
+  },
+  "xz_configure": {
+    "cflags": "-O2",
+    "pthread_probe": "passed",
+    "build_and_run_exit": 0
+  }
+}

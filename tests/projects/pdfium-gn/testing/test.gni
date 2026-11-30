@@ -1,0 +1,8 @@
+# Standalone consumer builds the renderer, not Chromium's gtest executables.
+template("test") {
+  not_needed(["target_name"])
+  not_needed(invoker, "*")
+}
+set_defaults("test") {
+  configs = []
+}

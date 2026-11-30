@@ -33,7 +33,7 @@ Constraints:
 | `linux-aarch64-musl-static` | `aarch64-unknown-linux-musl` | Same musl contract as above |
 | `linux-aarch64-gnu-glibc217` | `aarch64-unknown-linux-gnu` | Dynamic; `PT_INTERP=/lib/ld-linux-aarch64.so.1`; highest `GLIBC_` ≤ 2.17 |
 
-C / C++ (prebuilt static libc++) and `cargo rcc` (OpenSSL, SQLite; x86_64 gnu additionally has fat LTO + `-lcap-ng`) are wired up. Zig's `.gnu.2.17` suffix is not accepted. For details and commands see [../VERIFY.md](../VERIFY.md), [../plan/IMPL_RCC_MACOS.md](../plan/IMPL_RCC_MACOS.md), and [../plan/IMPL_RCC_MACOS_CROSS.md](../plan/IMPL_RCC_MACOS_CROSS.md). The `IN_PAYLOAD` of `rcc targets` is authoritative.
+C / C++ (prebuilt static libc++) and `cargo rcc` (OpenSSL, SQLite; x86_64 gnu additionally has fat LTO + `-lcap-ng`) are wired up. Zig's `.gnu.2.17` suffix is accepted. For details and commands see [../VERIFY.md](../VERIFY.md), [../plan/IMPL_RCC_MACOS.md](../plan/IMPL_RCC_MACOS.md), and [../plan/IMPL_RCC_MACOS_CROSS.md](../plan/IMPL_RCC_MACOS_CROSS.md). The `IN_PAYLOAD` of `rcc targets` is authoritative.
 
 ### macOS → macOS (partially delivered)
 

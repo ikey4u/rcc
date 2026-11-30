@@ -1,0 +1,3 @@
+group("jpeg") {
+  public_deps = [ "//third_party/pdfium/third_party:jpeg" ]
+}

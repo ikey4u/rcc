@@ -1,0 +1,51 @@
+{
+  "protobuf": {
+    "version": "3.20.3",
+    "archive": "protobuf.tar.gz",
+    "url": "https://codeload.github.com/protocolbuffers/protobuf/tar.gz/refs/tags/v3.20.3",
+    "sha256": "9c0fd39c7a08dff543c643f0f4baf081988129a411b977a07c46221793605638",
+    "build_system": "CMake + Ninja"
+  },
+  "zstd": {
+    "version": "1.5.7",
+    "archive": "zstd.tar.gz",
+    "url": "https://codeload.github.com/facebook/zstd/tar.gz/refs/tags/v1.5.7",
+    "sha256": "37d7284556b20954e56e1ca85b80226768902e2edabd3b649e9e72c0c9012ee3",
+    "build_system": "GNU Make"
+  },
+  "xz": {
+    "version": "5.8.1",
+    "archive": "xz.tar.xz",
+    "url": "https://deb.debian.org/debian/pool/main/x/xz-utils/xz-utils_5.8.1.orig.tar.xz",
+    "sha256": "0b54f79df85912504de0b14aec7971e3f964491af1812d83447005807513cd9e",
+    "build_system": "Autoconf + Automake + Libtool"
+  },
+  "webp": {
+    "version": "1.5.0",
+    "archive": "webp.tar.gz",
+    "url": "https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.5.0.tar.gz",
+    "sha256": "7d6fab70cf844bf6769077bd5d7a74893f8ffd4dfb42861745750c63c2a5c92c",
+    "build_system": "CMake + Unix Makefiles"
+  },
+  "freetype": {
+    "version": "2.13.3",
+    "archive": "freetype.tar.gz",
+    "url": "https://codeload.github.com/freetype/freetype/tar.gz/refs/tags/VER-2-13-3",
+    "sha256": "bc5c898e4756d373e0d991bab053036c5eb2aa7c0d5c67e8662ddc6da40c4103",
+    "build_system": "Meson + Ninja"
+  },
+  "ffmpeg": {
+    "version": "7.1.2",
+    "archive": "ffmpeg-7.1.2.tar.xz",
+    "url": "https://ffmpeg.org/releases/ffmpeg-7.1.2.tar.xz",
+    "sha256": "089bc60fb59d6aecc5d994ff530fd0dcb3ee39aa55867849a2bbc4e555f9c304",
+    "build_system": "FFmpeg configure + GNU Make"
+  },
+  "pdfium": {
+    "version": "47ca692c8150cb39abef5737e866b91e6a105b80",
+    "archive": "pdfium-47ca692.tar.gz",
+    "url": "https://codeload.github.com/chromium/pdfium/tar.gz/47ca692c8150cb39abef5737e866b91e6a105b80",
+    "sha256": "715aad958df891303362d87973acd474fc85667e81c08dacf0ddd0ec370c0c1e",
+    "build_system": "GN + Ninja"
+  }
+}

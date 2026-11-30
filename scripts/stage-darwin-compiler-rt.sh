@@ -56,18 +56,11 @@ archive_has_arch() {
         return 1
     fi
     archs=$("$lipo" -archs "$archive" 2>/dev/null || true)
-    if [ -n "$archs" ]; then
-        case " $archs " in
-            *" $want "*) return 0 ;;
-        esac
-        case "$archs" in
-            *"$want"*) return 0 ;;
-        esac
-    fi
-    info=$("$lipo" -info "$archive" 2>/dev/null || true)
-    case "$info" in
-        *"$want"*) return 0 ;;
-    esac
+    for arch in $archs; do
+        if [ "$arch" = "$want" ]; then
+            return 0
+        fi
+    done
     return 1
 }
 
@@ -91,6 +84,9 @@ mark_x86_64_slice() {
 fail_or_skip_missing_x86_64() {
     rm -f "$stamp"
     echo "$1" >&2
+    if [ "${RCC_REQUIRE_DARWIN_X64:-0}" = 1 ]; then
+        exit 65
+    fi
     case "$(uname -s)" in
         Darwin)
             exit 65
@@ -160,7 +156,16 @@ target=x86_64-apple-macosx10.12
 echo "building Darwin compiler-rt builtins for $target"
 mkdir -p "$builtins_build"
 (
-    "$cmake_command" \
+    set --
+    if [ "$(uname -s)" != Darwin ]; then
+        sdk_version=$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["Version"])' "$sdk/SDKSettings.json")
+        darwin_ld=$(require_tool "$bootstrap_prefix" ld64.lld)
+        darwin_libtool=$(require_tool "$bootstrap_prefix" llvm-libtool-darwin)
+        set -- "-DDARWIN_macosx_CACHED_SYSROOT=$sdk" "-DDARWIN_macosx_OVERRIDE_SDK_VERSION=$sdk_version" \
+            "-DCMAKE_LINKER=$darwin_ld" "-DCMAKE_LIBTOOL=$darwin_libtool" "-DCMAKE_LIPO=$lipo" \
+            "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld"
+    fi
+    "$cmake_command" "$@" \
         -S "$llvm_source/compiler-rt" \
         -B "$builtins_build" \
         -G Ninja \
@@ -204,6 +209,7 @@ mkdir -p "$builtins_build"
 
 x64_archive=
 for candidate in \
+    "$builtins_build/lib/builtins/libclang_rt.builtins_x86_64_osx.a" \
     "$builtins_build/lib/darwin/libclang_rt.osx.a" \
     "$builtins_build/lib/libclang_rt.osx.a" \
     "$builtins_build/lib/x86_64/libclang_rt.osx.a"
@@ -227,8 +233,7 @@ new_has_x86_64=0
 if archive_has_arch "$x64_archive" x86_64; then
     new_has_x86_64=1
 else
-    # Thin ar archives often have no lipo metadata. This build is x86_64-only.
-    new_has_x86_64=1
+    fail_or_skip_missing_x86_64 "could not confirm x86_64 in $x64_archive"
 fi
 
 original_has_arm64=0
@@ -251,7 +256,16 @@ elif [ -z "$lipo" ]; then
 else
     merged=$darwin_dir/libclang_rt.osx.merged.a
     rm -f "$merged"
-    if "$lipo" -create "$osx_archive" "$x64_archive" -output "$merged" 2>/dev/null \
+    original=$osx_archive
+    # llvm-lipo cannot merge the single-slice universal archive shipped by Apple.
+    if [ "$("$lipo" -archs "$osx_archive" | xargs)" = arm64 ]; then
+        thin=$(mktemp "$darwin_dir/.arm64.XXXXXXXX")
+        trap 'rm -f "$thin"' EXIT
+        if "$lipo" -thin arm64 "$osx_archive" -output "$thin" 2>/dev/null; then
+            original=$thin
+        fi
+    fi
+    if "$lipo" -create "$original" "$x64_archive" -output "$merged" 2>/dev/null \
         && archive_has_arch "$merged" x86_64 \
         && { [ "$original_has_arm64" -eq 0 ] || archive_has_arm64 "$merged"; }
     then
@@ -272,12 +286,4 @@ if mark_x86_64_slice; then
     echo "staged x86_64 Darwin compiler-rt at $osx_archive"
     exit 0
 fi
-# Built as x86_64; lipo could not name the arch on a thin archive.
-if [ ! -f "$osx_archive" ]; then
-    fail_or_skip_missing_x86_64 "Darwin compiler-rt archive is missing after staging"
-fi
-if [ "$original_has_arm64" -eq 1 ] && [ "$new_has_arm64" -eq 0 ]; then
-    fail_or_skip_missing_x86_64 "keeping existing $osx_archive; x86_64 slice was not confirmed"
-fi
-touch "$stamp"
-echo "staged x86_64 Darwin compiler-rt at $osx_archive"
+fail_or_skip_missing_x86_64 "could not confirm the staged x86_64 Darwin compiler-rt slice"

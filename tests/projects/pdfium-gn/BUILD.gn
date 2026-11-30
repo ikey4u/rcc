@@ -1,0 +1,4 @@
+executable("pdf-render") {
+  sources = [ "render.c" ]
+  deps = [ "//third_party/pdfium:pdfium" ]
+}

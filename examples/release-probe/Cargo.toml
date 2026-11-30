@@ -1,0 +1,12 @@
+[package]
+name = "release-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+cc = "1"
+bindgen = "0.72"
+pkg-config = "0.3"
+
+[workspace]

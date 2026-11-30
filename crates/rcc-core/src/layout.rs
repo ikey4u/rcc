@@ -584,6 +584,12 @@ fn sysroot_directory(files: &[PackFile], profile: &Profile) -> Result<String> {
     if has_directory(files, &per_profile) {
         return Ok(per_profile);
     }
+    if let Some(shared) = profile.profile_id.strip_prefix("host-") {
+        let shared = format!("sysroots/{shared}");
+        if has_directory(files, &shared) {
+            return Ok(shared);
+        }
+    }
     if has_directory(files, "sysroot") {
         return Ok("sysroot".into());
     }
@@ -628,6 +634,12 @@ fn cxx_header_directories(
 ) -> Result<Vec<PathBuf>> {
     match profile.cxx_headers.as_str() {
         "rcc-libcxx" => {
+            // The SDK's libc++.tbd exports the ABI described by its own headers.
+            // Newer bundled LLVM headers can reference symbols absent from that SDK.
+            let sdk_headers = sysroot.join("usr/include/c++/v1");
+            if profile.os == "macos" && sdk_headers.join("__config").is_file() {
+                return Ok(vec![sdk_headers]);
+            }
             const RELATIVE: &str = "lib/c++/v1";
             ensure!(
                 has_directory(files, RELATIVE),
@@ -636,7 +648,7 @@ fn cxx_header_directories(
             Ok(vec![root.join(RELATIVE)])
         }
         "libcxx" if profile.os == "windows" => {
-            let relative = format!("sysroots/{}/include/c++/v1", profile.profile_id);
+            let relative = format!("{}/include/c++/v1", sysroot_directory(files, profile)?);
             ensure!(
                 has_directory(files, &relative) || has_directory(files, "sysroot/include/c++/v1"),
                 "payload has no Windows libc++ headers for profile {}",
@@ -646,7 +658,7 @@ fn cxx_header_directories(
         }
         "libcxx" => {
             const SHARED: &str = "lib/c++/linux/v1";
-            let relative = format!("sysroots/{}/include/c++/v1", profile.profile_id);
+            let relative = format!("{}/include/c++/v1", sysroot_directory(files, profile)?);
             let has_profile = has_directory(files, &relative)
                 || has_directory(files, "sysroot/include/c++/v1");
             let has_shared = has_directory(files, SHARED);
@@ -665,8 +677,8 @@ fn cxx_header_directories(
             Ok(directories)
         }
         "libstdcxx" => {
-            let libcxx = format!("sysroots/{}/include/c++/v1", profile.profile_id);
-            let gcc = format!("sysroots/{}/include/c++", profile.profile_id);
+            let libcxx = format!("{}/include/c++/v1", sysroot_directory(files, profile)?);
+            let gcc = format!("{}/include/c++", sysroot_directory(files, profile)?);
             if has_directory(files, &libcxx) || has_directory(files, "sysroot/include/c++/v1") {
                 Ok(vec![sysroot.join("include/c++/v1")])
             } else if has_directory(files, &gcc) || has_directory(files, "sysroot/include/c++") {
@@ -890,6 +902,24 @@ mod tests {
             .any(|argument| argument.starts_with("--ld-path=")));
         validate_view_binding(&view).unwrap();
 
+        // SDKs that ship libc++ headers must use those headers with the SDK's
+        // exported symbols. Older SDK layouts still need the pack fallback.
+        let root = Path::new(&view.root);
+        let sdk = Path::new(&view.sysroot);
+        let headers = sdk.join("usr/include/c++/v1");
+        assert_eq!(
+            cxx_header_directories(&pack.manifest.files, profile, root, sdk)
+                .unwrap(),
+            vec![root.join("lib/c++/v1")]
+        );
+        fs::create_dir_all(&headers).unwrap();
+        fs::write(headers.join("__config"), b"fixture").unwrap();
+        assert_eq!(
+            cxx_header_directories(&pack.manifest.files, profile, root, sdk)
+                .unwrap(),
+            vec![headers]
+        );
+
         let mut tampered = view.clone();
         tampered.injected_args.get_mut(&ToolKind::Cc).unwrap()[0] =
             format!("--target={ROOT_BINDING_TOKEN}/attacker");
@@ -1104,6 +1134,17 @@ mod tests {
         // Layering an overlay yields a distinct view identity.
         assert_ne!(view.identity, baseline.identity);
         validate_view_binding(&view).unwrap();
+    }
+
+    #[test]
+    fn host_view_uses_shared_abi_sysroot() {
+        let profile = registry::find_profile("host-linux-x86_64-gnu-glibc217").unwrap();
+        let path = "sysroots/linux-x86_64-gnu-glibc217/usr/include/stdio.h";
+        let file = PackFile { path: path.into(), offset: 0, compressed_len: 0, original_len: 0,
+                              sha256: "0".repeat(64), executable: false };
+        assert_eq!(sysroot_directory(&[file], profile).unwrap(), "sysroots/linux-x86_64-gnu-glibc217");
+        assert!(crate::pack::file_belongs_to_profile(path, &profile.profile_id));
+        assert!(!crate::pack::file_belongs_to_profile(path, "host-linux-aarch64-gnu-glibc217"));
     }
 
     #[test]

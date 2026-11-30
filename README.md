@@ -161,8 +161,7 @@ cargo rcc --release \
   --target x86_64-unknown-linux-musl
 ```
 
-Use rustc triples only (`x86_64-unknown-linux-gnu`). Zig glibc suffixes such as
-`.2.17` are rejected.
+Linux GNU targets accept the zigbuild suffix `.2.17` on x86_64 and aarch64. Other glibc suffixes are rejected.
 
 | Triple | Profile | Contract |
 | --- | --- | --- |
@@ -244,3 +243,6 @@ Linux guest VMs (Homebrew `qemu-system` + Lima) are set up on macOS only.
 Release history: [CHANGELOG.md](CHANGELOG.md).
 Third-party notices: [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md).
 License: Apache-2.0.
+
+For release-candidate validation, see [cross-platform production review](docs/PRODUCTION_REVIEW.md).
+The [upstream compatibility suite](tests/projects/README.md) builds seven pinned C/C++ projects and checks their output on Apple Silicon.

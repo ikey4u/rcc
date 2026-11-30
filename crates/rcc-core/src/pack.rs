@@ -467,14 +467,17 @@ pub type FileFilter<'a> = &'a (dyn Fn(&str) -> bool + 'a);
 /// Whether a pack file path belongs to the per-profile view for `profile_id`.
 ///
 /// Shared payload (anything not under `sysroots/`) always participates; a
-/// `sysroots/<id>/...` path participates only when `<id>` equals `profile_id`.
+/// `sysroots/<id>/...` path participates when `<id>` names the profile or its shared host ABI.
 /// A pack can carry several profiles' sysroots, so materializing a view for one
 /// profile must not extract a foreign profile's sysroot — notably because the
 /// Linux kernel headers carry case-only filename variants (`xt_CONNMARK.h` vs
 /// `xt_connmark.h`) that collide on case-insensitive filesystems (APFS, NTFS).
 pub fn file_belongs_to_profile(path: &str, profile_id: &str) -> bool {
     match path.strip_prefix("sysroots/") {
-        Some(rest) => rest.split('/').next() == Some(profile_id),
+        Some(rest) => {
+            let directory = rest.split('/').next();
+            directory == Some(profile_id) || directory == profile_id.strip_prefix("host-")
+        }
         None => true,
     }
 }
@@ -524,7 +527,7 @@ fn verify_directory_contents(
     let mut expected_files: BTreeSet<String> = manifest
         .files
         .iter()
-        .filter(|file| keep.map_or(true, |k| k(&file.path)))
+        .filter(|file| keep.is_none_or(|k| k(&file.path)))
         .map(|file| file.path.clone())
         .collect();
     for path in extra_files {
@@ -587,7 +590,7 @@ fn verify_directory_contents(
             MAX_PACK_FILE_SIZE,
             file.path
         );
-        if !keep.map_or(true, |k| k(&file.path)) {
+        if !keep.is_none_or(|k| k(&file.path)) {
             continue;
         }
         let path = root.join(path_from_archive(&file.path));
@@ -741,7 +744,7 @@ fn process_files(
         // blocks are concatenated, so the reader must advance past them), but
         // they are not written into a per-profile view.
         let want_write =
-            destination.is_some() && keep.map_or(true, |k| k(&entry.path));
+            destination.is_some() && keep.is_none_or(|k| k(&entry.path));
         let mut output = if let (Some(root), true) = (destination, want_write) {
             let path = root.join(path_from_archive(&entry.path));
             if let Some(parent) = path.parent() {

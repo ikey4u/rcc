@@ -950,7 +950,7 @@ fn validate_materialized_view(
     );
 
     for file in pack_manifest.files.iter().filter(|file| {
-        file.executable && keep.map_or(true, |k| k(&file.path))
+        file.executable && keep.is_none_or(|k| k(&file.path))
     }) {
         let path = actual_root.join(&file.path);
         let digest = file_sha256(&path)?;
@@ -1042,7 +1042,7 @@ fn seal_view_contents(
     keep: Option<crate::pack::FileFilter<'_>>,
 ) -> Result<()> {
     for file in &pack_manifest.files {
-        if !keep.map_or(true, |k| k(&file.path)) {
+        if !keep.is_none_or(|k| k(&file.path)) {
             continue;
         }
         set_file_read_only(&root.join(&file.path), file.executable)?;

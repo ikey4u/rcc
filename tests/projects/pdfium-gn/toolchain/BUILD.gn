@@ -1,0 +1,34 @@
+toolchain("rcc") {
+  foreach(kind, ["cc", "cxx"]) {
+    tool(kind) {
+      driver = getenv("CC")
+      flags = "{{cflags_c}}"
+      if (kind == "cxx") {
+        driver = getenv("CXX")
+        flags = "-std=c++14 {{cflags_cc}}"
+      }
+      depfile = "{{output}}.d"
+      depsformat = "gcc"
+      command = "\"$driver\" -O2 -MMD -MF \"$depfile\" {{defines}} {{include_dirs}} {{cflags}} $flags -c \"{{source}}\" -o \"{{output}}\""
+      outputs = [ "{{source_out_dir}}/{{target_output_name}}.{{source_name_part}}.o" ]
+    }
+  }
+  tool("alink") {
+    ar = getenv("AR")
+    command = "rm -f \"{{output}}\" && \"$ar\" rcs \"{{output}}\" @\"{{output}}.rsp\""
+    rspfile = "{{output}}.rsp"
+    rspfile_content = "{{inputs}}"
+    outputs = [ "{{target_out_dir}}/lib{{target_output_name}}.a" ]
+  }
+  tool("link") {
+    framework_switch = "-framework "
+    driver = getenv("CXX")
+    command = "\"$driver\" @\"{{output}}.rsp\" {{ldflags}} {{frameworks}} -framework CoreGraphics -o \"{{output}}\""
+    rspfile = "{{output}}.rsp"
+    rspfile_content = "{{inputs}}"
+    outputs = [ "{{root_out_dir}}/{{target_output_name}}" ]
+  }
+  tool("stamp") {
+    command = "touch {{output}}"
+  }
+}
