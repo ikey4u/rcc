@@ -4,6 +4,20 @@ All notable changes to RCC are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and RCC follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-11-30
+
+### Added
+
+- Accept the Cargo Linux GNU target suffix `.2.17` for the supported x86_64 and AArch64 glibc 2.17 profiles.
+- Package each host's controller and Cargo adapter with a CycloneDX inventory. Release tooling supports signing and verifying the inventory.
+- Add release probes for bindgen, pkg-config, Windows DLLs and Apple frameworks, and a seven-project C/C++ compatibility suite with pinned source archives.
+
+### Fixed
+
+- Resolve the active Rust compiler from Cargo configuration and isolate cached glibc compatibility objects by build inputs.
+- Support Meson's linker version probe, use the macOS SDK's matching libc++ headers when available, and stage Darwin runtime slices for Intel and Apple Silicon targets.
+- Provide an SDK staging helper for standard ARM64 and x86_64 builds with macOS SDK 27 and LLVM 22.
+
 ## [0.2.0] - 2026-10-31
 
 ### Added
@@ -66,5 +80,6 @@ All notable changes to RCC are documented in this file. The format is based on
   registry, and the `cargo-rcc` adapter. Host controllers for macOS AArch64,
   Linux x86_64, and Windows x86_64-msvc.
 
+[0.3.0]: https://github.com/ikey4u/rcc/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ikey4u/rcc/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ikey4u/rcc/releases/tag/v0.1.0
