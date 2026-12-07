@@ -823,6 +823,13 @@ fn validate_triple(value: &str) -> ValidationResult {
     Ok(())
 }
 
+pub fn is_valid_numeric_version(value: &str) -> bool {
+    !value.is_empty()
+        && value.split('.').all(|part| {
+            !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
+        })
+}
+
 fn validate_optional_version(
     field: &str,
     value: Option<&str>,
@@ -831,13 +838,7 @@ fn validate_optional_version(
         return Ok(());
     };
     validate_nonempty(field, value)?;
-    if !value
-        .bytes()
-        .all(|byte| byte.is_ascii_digit() || byte == b'.')
-        || value.starts_with('.')
-        || value.ends_with('.')
-        || value.contains("..")
-    {
+    if !is_valid_numeric_version(value) {
         return invalid(format!("{field} must be a dotted numeric version"));
     }
     Ok(())
@@ -939,7 +940,7 @@ fn is_absolute_like(value: &str) -> bool {
 /// Compare two dotted numeric versions (as accepted by
 /// [`validate_optional_version`]) component-wise, treating a missing trailing
 /// component as zero. Returns whether `lhs <= rhs`.
-fn version_le(lhs: &str, rhs: &str) -> bool {
+pub fn version_le(lhs: &str, rhs: &str) -> bool {
     let mut left = lhs.split('.');
     let mut right = rhs.split('.');
     loop {
@@ -1258,7 +1259,7 @@ mod tests {
             identity: HASH.into(),
             controller_build_sha256: HASH.into(),
             controller_sha256: HASH.into(),
-            engine_build_id: "llvm-22.1.8-aarch64-minsize-thinlto".into(),
+            engine_build_id: "llvm-23.1.7-aarch64-minsize-thinlto".into(),
             pack_sha256: HASH.into(),
             external_sysroot_identity: None,
             profile,
@@ -1267,7 +1268,7 @@ mod tests {
             tools,
             sysroot: format!("{root}{separator}sysroot"),
             resource_dir: format!(
-                "{root}{separator}lib{separator}clang{separator}22"
+                "{root}{separator}lib{separator}clang{separator}23"
             ),
             injected_args: BTreeMap::new(),
             forbidden_env: ["CPATH".into(), "LIBRARY_PATH".into()]

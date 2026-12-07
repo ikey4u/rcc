@@ -1,10 +1,10 @@
 # CMake toolchain: cross-compile the patched LLVM engine for arm64 macOS from a
-# Linux host. Uses a Linux clang 22.1.8 as the cross compiler and a staged Apple
+# Linux host. Uses a Linux clang 23.1.7 as the cross compiler and a staged Apple
 # SDK. See docs/design/CROSS_BUILD.md.
 #
 # Environment:
 #   RCC_APPLE_SDK_ROOT  unpacked MacOSX*.sdk (see scripts/stage-apple-sdk.sh)
-#   RCC_LINUX_LLVM      a Linux LLVM 22.1.8 prefix (clang/clang++/llvm-ar/ld64.lld)
+#   RCC_LINUX_LLVM      a Linux LLVM 23.1.7 prefix (clang/clang++/llvm-ar/ld64.lld)
 set(CMAKE_SYSTEM_NAME Darwin)
 set(CMAKE_SYSTEM_PROCESSOR arm64)
 

@@ -1,0 +1,13 @@
+diff --git a/src/debug_utils.cc b/src/debug_utils.cc
+index 2166e54a..2638f4a6 100644
+--- a/src/debug_utils.cc
++++ b/src/debug_utils.cc
+@@ -46,7 +46,7 @@
+ #endif                // _AIX
+ 
+ #ifdef _WIN32
+-#include <Lm.h>
++#include <lm.h>
+ #include <Windows.h>
+ #include <dbghelp.h>
+ #include <process.h>

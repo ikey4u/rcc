@@ -42,12 +42,12 @@ clang_target=x86_64-w64-windows-gnu
 script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repository=$(CDPATH= cd -- "$script_directory/.." && pwd)
 
-if [ ! -d "$stage/lib/clang/22" ]; then
+if [ ! -d "$stage/lib/clang/23" ]; then
     echo "stage directory is missing Clang resources: $stage" >&2
     exit 66
 fi
 
-builtins=$stage/lib/clang/22/lib/windows/libclang_rt.builtins-x86_64.a
+builtins=$stage/lib/clang/23/lib/windows/libclang_rt.builtins-x86_64.a
 gnullvm_lib=$stage/sysroots/windows-x86_64-gnullvm/lib
 if [ ! -f "$builtins" ] || [ ! -f "$gnullvm_lib/libc++.a" ] || [ ! -f "$gnullvm_lib/libunwind.a" ]; then
     echo "windows-x86_64-gnullvm must be staged before windows-x86_64-gnu" >&2

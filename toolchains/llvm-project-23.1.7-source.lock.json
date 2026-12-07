@@ -1,12 +1,12 @@
 {
   "schema_version": 1,
-  "name": "llvm-project-22.1.8.src.tar.xz",
+  "name": "llvm-project-23.1.7.src.tar.xz",
   "role": "static_engine_source",
-  "source": "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/llvm-project-22.1.8.src.tar.xz",
-  "sha256": "922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888",
+  "source": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/llvm-project-23.1.7.src.tar.xz",
+  "sha256": "dad1251bcc0b96000c6dc68097b571b7de9794cb77c30c0adbd35d297de6923c",
+  "attestation": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/llvm-project-23.1.7.src.tar.xz.jsonl",
   "repository": "https://github.com/llvm/llvm-project",
-  "git_commit": "ca7933e47d3a3451d81e72ac174dcb5aa28b59d1",
-  "tag": "llvmorg-22.1.8",
+  "tag": "llvmorg-23.1.7",
   "license": "Apache-2.0 WITH LLVM-exception",
   "default_static_build": {
     "host": "aarch64-apple-darwin",

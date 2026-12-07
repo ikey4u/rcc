@@ -1,5 +1,7 @@
 use std::{
+    cmp::Ordering,
     collections::{BTreeMap, BTreeSet},
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -12,8 +14,9 @@ use crate::{
     pack::PackInspection,
     policy::BUILTIN_FORBIDDEN_ENV,
     schema::{
-        launcher_name, DriverKind, LinkerFlavor, PackFile, Profile,
-        RuntimeContract, ToolKind, ViewManifest, ViewTool, SCHEMA_VERSION,
+        is_valid_numeric_version, launcher_name, version_le, DriverKind,
+        LinkerFlavor, PackFile, Profile, RuntimeContract, ToolKind,
+        ViewManifest, ViewTool, SCHEMA_VERSION,
     },
     view::{strip_verbatim_prefix, ControllerExecutable, ViewMaterializer},
 };
@@ -101,7 +104,7 @@ enum BoundPath {
 ///
 /// The pack layout is intentionally narrow:
 ///
-/// - `lib/clang/22/` contains Clang's resource directory;
+/// - `lib/clang/23/` contains Clang's resource directory;
 /// - `sysroots/<profile-id>/` contains a profile sysroot, with `sysroot/`
 ///   accepted only for a single-profile development pack.
 ///
@@ -281,6 +284,11 @@ pub fn build_view_manifest_with_overlays(
         Vec::new()
     };
 
+    let has_windows_rt = has_directory(
+        &pack.manifest.files,
+        &format!("{resource_relative}/lib/windows"),
+    );
+
     let mut tools = BTreeMap::new();
     let mut injected_args = BTreeMap::new();
     for kind in &profile.tool_kinds {
@@ -302,6 +310,7 @@ pub fn build_view_manifest_with_overlays(
             msvc_toolset.as_deref(),
             &resource_dir,
             &cxx_headers,
+            has_windows_rt,
         )?;
         let overlay_args = overlay_arguments(profile, *kind, overlays);
         if !overlay_args.is_empty() {
@@ -571,10 +580,10 @@ fn launcher_path_from_root(
 }
 
 fn resource_directory(files: &[PackFile]) -> Result<&'static str> {
-    const RESOURCE: &str = "lib/clang/22";
+    const RESOURCE: &str = "lib/clang/23";
     ensure!(
         has_directory(files, RESOURCE),
-        "payload has no Clang 22 resource directory at {RESOURCE}"
+        "payload has no Clang 23 resource directory at {RESOURCE}"
     );
     Ok(RESOURCE)
 }
@@ -709,6 +718,7 @@ fn static_driver_kind(profile: &Profile, kind: ToolKind) -> Option<DriverKind> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn trusted_arguments(
     profile: &Profile,
     kind: ToolKind,
@@ -717,7 +727,28 @@ fn trusted_arguments(
     msvc_toolset: Option<&Path>,
     resource_dir: &Path,
     cxx_headers: &[PathBuf],
+    has_windows_rt: bool,
 ) -> Result<Vec<String>> {
+    if kind == ToolKind::Linker {
+        if profile.linker_flavor != LinkerFlavor::CoffMsvc {
+            return Ok(Vec::new());
+        }
+        let toolset =
+            msvc_toolset.context("MSVC profile has no bound toolset")?;
+        return windows_msvc_linker_libpaths(
+            sysroot,
+            toolset,
+            &profile.arch,
+            resource_dir,
+            has_windows_rt,
+        )
+        .map(|paths| {
+            paths
+                .into_iter()
+                .map(|dir| format!("/libpath:{}", dir.display()))
+                .collect()
+        });
+    }
     if !matches!(kind, ToolKind::Cc | ToolKind::Cxx) {
         return Ok(Vec::new());
     }
@@ -730,15 +761,18 @@ fn trusted_arguments(
         let toolset =
             msvc_toolset.context("MSVC profile has no bound toolset")?;
         arguments.insert(0, "--driver-mode=cl".into());
-        arguments.push(format!("/winsdkdir:{}", sysroot.display()));
-        arguments.push(format!("/vctoolsdir:{}", toolset.display()));
+        arguments.extend([
+            "/winsdkdir".into(),
+            sysroot.display().to_string(),
+            "/vctoolsdir".into(),
+            toolset.display().to_string(),
+        ]);
         if kind == ToolKind::Cxx {
             arguments.push("/EHsc".into());
         }
         if profile.tool_kinds.contains(&ToolKind::Linker) {
-            let linker =
-                launcher_path_from_root(root, profile, ToolKind::Linker);
-            arguments.push(format!("/clang:--ld-path={}", linker.display()));
+            // The MSVC driver selects its linker with -fuse-ld, not --ld-path.
+            arguments.push("/clang:-fuse-ld=lld".into());
         }
         return Ok(arguments);
     }
@@ -816,6 +850,95 @@ fn trusted_arguments(
     Ok(arguments)
 }
 
+fn windows_msvc_linker_libpaths(
+    sysroot: &Path,
+    toolset: &Path,
+    arch: &str,
+    resource_dir: &Path,
+    has_windows_rt: bool,
+) -> Result<Vec<PathBuf>> {
+    let (msvc_candidates, atlmfc_rel, sdk_arch): (&[&str], &str, &str) =
+        match arch {
+            "x86_64" => (&["lib/x64", "lib/amd64"], "atlmfc/lib/x64", "x64"),
+            "aarch64" => (&["lib/arm64"], "atlmfc/lib/arm64", "arm64"),
+            other => bail!("unsupported Windows MSVC architecture {other}"),
+        };
+
+    let mut libpaths = Vec::new();
+    if let Some(msvc_lib) = msvc_candidates
+        .iter()
+        .map(|rel| toolset.join(rel))
+        .find(|path| is_real_directory(path))
+    {
+        libpaths.push(msvc_lib);
+    }
+    let atlmfc = toolset.join(atlmfc_rel);
+    if is_real_directory(&atlmfc) {
+        libpaths.push(atlmfc);
+    }
+
+    let sdk_lib_root = sysroot.join("Lib");
+    if is_real_directory(&sdk_lib_root) {
+        let mut versions = Vec::new();
+        for entry in fs::read_dir(&sdk_lib_root).with_context(|| {
+            format!(
+                "failed to enumerate Windows SDK Lib directory {}",
+                sdk_lib_root.display()
+            )
+        })? {
+            let entry = entry.with_context(|| {
+                format!(
+                    "failed to inspect Windows SDK Lib entry under {}",
+                    sdk_lib_root.display()
+                )
+            })?;
+            let path = entry.path();
+            if !is_real_directory(&path) {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(str::to_owned)
+            else {
+                continue;
+            };
+            if !is_valid_numeric_version(&name) {
+                continue;
+            }
+            let ucrt = path.join("ucrt").join(sdk_arch);
+            let um = path.join("um").join(sdk_arch);
+            if is_real_directory(&ucrt) && is_real_directory(&um) {
+                versions.push((name, ucrt, um));
+            }
+        }
+        versions
+            .sort_by(|left, right| compare_numeric_versions(&left.0, &right.0));
+        if let Some((_, ucrt, um)) = versions.pop() {
+            libpaths.push(ucrt);
+            libpaths.push(um);
+        }
+    }
+
+    let windows_rt = resource_dir.join("lib/windows");
+    if has_windows_rt || is_real_directory(&windows_rt) {
+        libpaths.push(windows_rt);
+    }
+    Ok(libpaths)
+}
+
+fn compare_numeric_versions(left: &str, right: &str) -> Ordering {
+    match (version_le(left, right), version_le(right, left)) {
+        (true, true) => Ordering::Equal,
+        (true, false) => Ordering::Less,
+        (false, true) => Ordering::Greater,
+        (false, false) => Ordering::Equal,
+    }
+}
+
+fn is_real_directory(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .map(|metadata| metadata.is_dir() && !metadata.file_type().is_symlink())
+        .unwrap_or(false)
+}
+
 fn validate_digest(label: &str, value: &str) -> Result<()> {
     ensure!(
         value.len() == 64
@@ -847,10 +970,10 @@ mod tests {
         let source = temporary.path().join("source");
         let profile =
             registry::resolve_target_profile("macos-aarch64").unwrap();
-        for directory in ["lib/clang/22", "lib/c++/v1"] {
+        for directory in ["lib/clang/23", "lib/c++/v1"] {
             fs::create_dir_all(source.join(directory)).unwrap();
         }
-        fs::write(source.join("lib/clang/22/stddef.h"), b"header").unwrap();
+        fs::write(source.join("lib/clang/23/stddef.h"), b"header").unwrap();
         fs::write(source.join("lib/c++/v1/vector"), b"header").unwrap();
         let pack_path = temporary.path().join("fixture.rccpack");
         let pack = create_pack(
@@ -886,7 +1009,7 @@ mod tests {
             &ControllerIdentity::new(
                 &"11".repeat(32),
                 &controller,
-                "llvm-22.1.8-aarch64-minsize-thinlto",
+                "llvm-23.1.7-aarch64-minsize-thinlto",
             ),
             Some(&external),
         )
@@ -934,14 +1057,14 @@ mod tests {
             registry::resolve_target_profile("linux-x86_64-musl-static")
                 .unwrap();
         for directory in [
-            "lib/clang/22",
+            "lib/clang/23",
             "sysroots/linux-x86_64-musl-static/usr/include",
             "sysroots/linux-x86_64-musl-static/usr/lib",
             "sysroots/linux-x86_64-musl-static/include/c++/v1",
         ] {
             fs::create_dir_all(source.join(directory)).unwrap();
         }
-        fs::write(source.join("lib/clang/22/stddef.h"), b"header").unwrap();
+        fs::write(source.join("lib/clang/23/stddef.h"), b"header").unwrap();
         fs::write(
             source.join(
                 "sysroots/linux-x86_64-musl-static/include/c++/v1/vector",
@@ -987,7 +1110,7 @@ mod tests {
             &ControllerIdentity::new(
                 &"11".repeat(32),
                 &controller,
-                "llvm-22.1.8-aarch64-x86-minsize",
+                "llvm-23.1.7-aarch64-x86-minsize",
             ),
             None,
         )
@@ -1016,14 +1139,14 @@ mod tests {
             registry::resolve_target_profile("linux-x86_64-musl-static")
                 .unwrap();
         for directory in [
-            "lib/clang/22",
+            "lib/clang/23",
             "sysroots/linux-x86_64-musl-static/usr/include",
             "sysroots/linux-x86_64-musl-static/usr/lib",
             "sysroots/linux-x86_64-musl-static/include/c++/v1",
         ] {
             fs::create_dir_all(source.join(directory)).unwrap();
         }
-        fs::write(source.join("lib/clang/22/stddef.h"), b"header").unwrap();
+        fs::write(source.join("lib/clang/23/stddef.h"), b"header").unwrap();
         fs::write(
             source.join(
                 "sysroots/linux-x86_64-musl-static/include/c++/v1/vector",
@@ -1065,7 +1188,7 @@ mod tests {
         let identity = ControllerIdentity::new(
             &build_sha,
             &controller,
-            "llvm-22.1.8-aarch64-x86-minsize",
+            "llvm-23.1.7-aarch64-x86-minsize",
         );
         let baseline = build_view_manifest(
             &materializer,
@@ -1138,13 +1261,29 @@ mod tests {
 
     #[test]
     fn host_view_uses_shared_abi_sysroot() {
-        let profile = registry::find_profile("host-linux-x86_64-gnu-glibc217").unwrap();
+        let profile =
+            registry::find_profile("host-linux-x86_64-gnu-glibc217").unwrap();
         let path = "sysroots/linux-x86_64-gnu-glibc217/usr/include/stdio.h";
-        let file = PackFile { path: path.into(), offset: 0, compressed_len: 0, original_len: 0,
-                              sha256: "0".repeat(64), executable: false };
-        assert_eq!(sysroot_directory(&[file], profile).unwrap(), "sysroots/linux-x86_64-gnu-glibc217");
-        assert!(crate::pack::file_belongs_to_profile(path, &profile.profile_id));
-        assert!(!crate::pack::file_belongs_to_profile(path, "host-linux-aarch64-gnu-glibc217"));
+        let file = PackFile {
+            path: path.into(),
+            offset: 0,
+            compressed_len: 0,
+            original_len: 0,
+            sha256: "0".repeat(64),
+            executable: false,
+        };
+        assert_eq!(
+            sysroot_directory(&[file], profile).unwrap(),
+            "sysroots/linux-x86_64-gnu-glibc217"
+        );
+        assert!(crate::pack::file_belongs_to_profile(
+            path,
+            &profile.profile_id
+        ));
+        assert!(!crate::pack::file_belongs_to_profile(
+            path,
+            "host-linux-aarch64-gnu-glibc217"
+        ));
     }
 
     #[test]
@@ -1155,14 +1294,14 @@ mod tests {
             registry::resolve_target_profile("linux-x86_64-gnu-glibc217")
                 .unwrap();
         for directory in [
-            "lib/clang/22",
+            "lib/clang/23",
             "sysroots/linux-x86_64-gnu-glibc217/usr/include",
             "sysroots/linux-x86_64-gnu-glibc217/usr/lib",
             "sysroots/linux-x86_64-gnu-glibc217/include/c++/v1",
         ] {
             fs::create_dir_all(source.join(directory)).unwrap();
         }
-        fs::write(source.join("lib/clang/22/stddef.h"), b"header").unwrap();
+        fs::write(source.join("lib/clang/23/stddef.h"), b"header").unwrap();
         fs::write(
             source.join(
                 "sysroots/linux-x86_64-gnu-glibc217/include/c++/v1/vector",
@@ -1207,7 +1346,7 @@ mod tests {
             &ControllerIdentity::new(
                 &"11".repeat(32),
                 &controller,
-                "llvm-22.1.8-aarch64-x86-minsize",
+                "llvm-23.1.7-aarch64-x86-minsize",
             ),
             None,
         )
@@ -1236,7 +1375,7 @@ mod tests {
             registry::resolve_target_profile("linux-x86_64-gnu-glibc217")
                 .unwrap();
         for directory in [
-            "lib/clang/22",
+            "lib/clang/23",
             "lib/c++/linux/v1",
             "sysroots/linux-x86_64-gnu-glibc217/usr/include",
             "sysroots/linux-x86_64-gnu-glibc217/usr/lib",
@@ -1244,7 +1383,7 @@ mod tests {
         ] {
             fs::create_dir_all(source.join(directory)).unwrap();
         }
-        fs::write(source.join("lib/clang/22/stddef.h"), b"header").unwrap();
+        fs::write(source.join("lib/clang/23/stddef.h"), b"header").unwrap();
         fs::write(source.join("lib/c++/linux/v1/vector"), b"vector").unwrap();
         fs::write(
             source.join("sysroots/linux-x86_64-gnu-glibc217/include/c++/v1/__config_site"),
@@ -1288,7 +1427,7 @@ mod tests {
             &ControllerIdentity::new(
                 &"11".repeat(32),
                 &controller,
-                "llvm-22.1.8-aarch64-x86-minsize",
+                "llvm-23.1.7-aarch64-x86-minsize",
             ),
             None,
         )
@@ -1315,14 +1454,14 @@ mod tests {
         let profile =
             registry::resolve_target_profile("windows-x86_64-gnullvm").unwrap();
         for directory in [
-            "lib/clang/22",
+            "lib/clang/23",
             "lib/c++/linux/v1",
             "sysroots/windows-x86_64-gnullvm/include/c++/v1",
             "sysroots/windows-x86_64-gnullvm/lib",
         ] {
             fs::create_dir_all(source.join(directory)).unwrap();
         }
-        fs::write(source.join("lib/clang/22/stddef.h"), b"header").unwrap();
+        fs::write(source.join("lib/clang/23/stddef.h"), b"header").unwrap();
         fs::write(source.join("lib/c++/linux/v1/vector"), b"linux-vector")
             .unwrap();
         fs::write(
@@ -1367,7 +1506,7 @@ mod tests {
             &ControllerIdentity::new(
                 &"11".repeat(32),
                 &controller,
-                "llvm-22.1.8-aarch64-x86-minsize",
+                "llvm-23.1.7-aarch64-x86-minsize",
             ),
             None,
         )
@@ -1404,13 +1543,13 @@ mod tests {
         let profile =
             registry::resolve_target_profile("windows-x86_64-gnu").unwrap();
         for directory in [
-            "lib/clang/22",
+            "lib/clang/23",
             "sysroots/windows-x86_64-gnu/include/c++/v1",
             "sysroots/windows-x86_64-gnu/lib",
         ] {
             fs::create_dir_all(source.join(directory)).unwrap();
         }
-        fs::write(source.join("lib/clang/22/stddef.h"), b"header").unwrap();
+        fs::write(source.join("lib/clang/23/stddef.h"), b"header").unwrap();
         fs::write(
             source.join("sysroots/windows-x86_64-gnu/include/c++/v1/vector"),
             b"vector",
@@ -1452,7 +1591,7 @@ mod tests {
             &ControllerIdentity::new(
                 &"11".repeat(32),
                 &controller,
-                "llvm-22.1.8-aarch64-x86-minsize",
+                "llvm-23.1.7-aarch64-x86-minsize",
             ),
             None,
         )
@@ -1470,8 +1609,8 @@ mod tests {
         let source = temporary.path().join("source");
         let profile =
             registry::resolve_target_profile("windows-x86_64-msvc").unwrap();
-        fs::create_dir_all(source.join("lib/clang/22")).unwrap();
-        fs::write(source.join("lib/clang/22/stddef.h"), b"header").unwrap();
+        fs::create_dir_all(source.join("lib/clang/23")).unwrap();
+        fs::write(source.join("lib/clang/23/stddef.h"), b"header").unwrap();
         let pack = create_pack(
             &source,
             &temporary.path().join("fixture.rccpack"),
@@ -1487,14 +1626,14 @@ mod tests {
             ViewMaterializer::new(&temporary.path().join("cache")).unwrap();
         let contract =
             contracts::resolve(profile, contracts::NATIVE_RCC_OWNED).unwrap();
-        let sdk = temporary.path().join("Kits/10");
+        let sdk = temporary.path().join("Windows Kits/10");
         let toolset = temporary.path().join("VC/Tools/MSVC/14.44.35207");
         fs::create_dir_all(&sdk).unwrap();
         fs::create_dir_all(&toolset).unwrap();
         let external = ExternalSysroot {
-            path: sdk,
+            path: sdk.clone(),
             identity: "22".repeat(32),
-            msvc_toolset: Some(toolset),
+            msvc_toolset: Some(toolset.clone()),
         };
         let controller = materializer
             .persist_controller(&controller_fixture(temporary.path()))
@@ -1507,7 +1646,7 @@ mod tests {
             &ControllerIdentity::new(
                 &"11".repeat(32),
                 &controller,
-                "llvm-22.1.8-aarch64-x86-coff-minsize",
+                "llvm-23.1.7-aarch64-x86-coff-minsize",
             ),
             Some(&external),
         )
@@ -1515,14 +1654,12 @@ mod tests {
         let cc = &view.injected_args[&ToolKind::Cc];
         assert!(cc.iter().any(|argument| argument == "--driver-mode=cl"));
         assert!(cc
-            .iter()
-            .any(|argument| argument.starts_with("/winsdkdir:")));
-        assert!(cc
-            .iter()
-            .any(|argument| argument.starts_with("/vctoolsdir:")));
-        assert!(cc
-            .iter()
-            .any(|argument| argument.starts_with("/clang:--ld-path=")));
+            .windows(2)
+            .any(|args| args == ["/winsdkdir", &sdk.display().to_string()]));
+        assert!(cc.windows(2).any(
+            |args| args == ["/vctoolsdir", &toolset.display().to_string()]
+        ));
+        assert!(cc.iter().any(|argument| argument == "/clang:-fuse-ld=lld"));
         assert!(!cc.iter().any(|argument| argument.starts_with("--sysroot=")));
         assert!(!cc.iter().any(|argument| argument == "/EHsc"));
         assert!(!cc.iter().any(|argument| argument == "-lkernel32"));
@@ -1533,13 +1670,107 @@ mod tests {
     }
 
     #[test]
+    fn binds_windows_msvc_linker_libpaths() {
+        let temporary = tempdir().unwrap();
+        let source = temporary.path().join("source");
+        let profile =
+            registry::resolve_target_profile("windows-x86_64-msvc").unwrap();
+        fs::create_dir_all(source.join("lib/clang/23/lib/windows")).unwrap();
+        fs::write(source.join("lib/clang/23/stddef.h"), b"header").unwrap();
+        fs::write(
+            source
+                .join("lib/clang/23/lib/windows/clang_rt.builtins-x86_64.lib"),
+            b"rt",
+        )
+        .unwrap();
+        let pack = create_pack(
+            &source,
+            &temporary.path().join("fixture.rccpack"),
+            &PackOptions::new(
+                "fixture",
+                "r1",
+                "x86_64-unknown-linux-gnu",
+                [profile.profile_id.as_str()],
+            ),
+        )
+        .unwrap();
+        let materializer =
+            ViewMaterializer::new(&temporary.path().join("cache")).unwrap();
+        let contract =
+            contracts::resolve(profile, contracts::NATIVE_RCC_OWNED).unwrap();
+        let sdk = temporary.path().join("Windows Kits/10");
+        let toolset = temporary.path().join("VC/Tools/MSVC/14.50.35717");
+        for relative in [
+            "Lib/10.0.22621.0/ucrt/x64",
+            "Lib/10.0.22621.0/um/x64",
+            "Lib/10.0.28000.0/ucrt/x64",
+            "Lib/10.0.28000.0/um/x64",
+        ] {
+            fs::create_dir_all(sdk.join(relative)).unwrap();
+        }
+        for relative in ["lib/x64", "atlmfc/lib/x64"] {
+            fs::create_dir_all(toolset.join(relative)).unwrap();
+        }
+        let external = ExternalSysroot {
+            path: sdk.clone(),
+            identity: "22".repeat(32),
+            msvc_toolset: Some(toolset.clone()),
+        };
+        let controller = materializer
+            .persist_controller(&controller_fixture(temporary.path()))
+            .unwrap();
+        let view = build_view_manifest(
+            &materializer,
+            &pack,
+            profile,
+            &contract,
+            &ControllerIdentity::new(
+                &"11".repeat(32),
+                &controller,
+                "llvm-23.1.7-aarch64-x86-coff-minsize",
+            ),
+            Some(&external),
+        )
+        .unwrap();
+        let linker = &view.injected_args[&ToolKind::Linker];
+        let canonical_toolset = toolset.canonicalize().unwrap();
+        let canonical_sdk = sdk.canonicalize().unwrap();
+        assert_eq!(
+            linker,
+            &vec![
+                format!(
+                    "/libpath:{}",
+                    canonical_toolset.join("lib/x64").display()
+                ),
+                format!(
+                    "/libpath:{}",
+                    canonical_toolset.join("atlmfc/lib/x64").display()
+                ),
+                format!(
+                    "/libpath:{}",
+                    canonical_sdk.join("Lib/10.0.28000.0/ucrt/x64").display()
+                ),
+                format!(
+                    "/libpath:{}",
+                    canonical_sdk.join("Lib/10.0.28000.0/um/x64").display()
+                ),
+                format!(
+                    "/libpath:{}",
+                    Path::new(&view.resource_dir).join("lib/windows").display()
+                ),
+            ]
+        );
+        validate_view_binding(&view).unwrap();
+    }
+
+    #[test]
     fn rejects_executable_payload_layout() {
         let temporary = tempdir().unwrap();
         let source = temporary.path().join("source");
-        fs::create_dir_all(source.join("lib/clang/22")).unwrap();
+        fs::create_dir_all(source.join("lib/clang/23")).unwrap();
         fs::create_dir_all(source.join("lib/c++/v1")).unwrap();
         fs::create_dir_all(source.join("bin")).unwrap();
-        fs::write(source.join("lib/clang/22/stddef.h"), b"header").unwrap();
+        fs::write(source.join("lib/clang/23/stddef.h"), b"header").unwrap();
         fs::write(source.join("lib/c++/v1/vector"), b"header").unwrap();
         fs::write(source.join("bin/clang"), b"old payload tool").unwrap();
         let profile =

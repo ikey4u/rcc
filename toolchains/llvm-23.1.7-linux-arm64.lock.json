@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "name": "LLVM-23.1.7-Linux-ARM64.tar.xz",
+  "role": "optional_linux_aarch64_bootstrap_only",
+  "source": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/LLVM-23.1.7-Linux-ARM64.tar.xz",
+  "sha256": "66cef051e42dd9b131130495079886549a51c6c03766636a7ec3d505c04ff153",
+  "attestation": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/LLVM-23.1.7-Linux-ARM64.tar.xz.jsonl",
+  "repository": "https://github.com/llvm/llvm-project",
+  "tag": "llvmorg-23.1.7",
+  "workflow": ".github/workflows/release-binaries.yml@refs/tags/llvmorg-23.1.7",
+  "license": "Apache-2.0 WITH LLVM-exception"
+}

@@ -371,8 +371,8 @@ fn emit_static_links(
     );
     assert_eq!(
         version.trim(),
-        "22.1.8",
-        "static engine must be built from pinned LLVM 22.1.8"
+        "23.1.7",
+        "static engine must be built from pinned LLVM 23.1.7"
     );
 
     println!("cargo:rustc-link-search=native={}", out_dir.display());
@@ -390,6 +390,12 @@ fn emit_static_links(
     }
     let clang_libraries = [
         "clangFrontendTool",
+        "clangDependencyScanning",
+        "clangScalableStaticAnalysisFrontend",
+        "clangScalableStaticAnalysisAnalyses",
+        "clangScalableStaticAnalysisSourceTransformation",
+        "clangScalableStaticAnalysisCore",
+        "clangUnifiedSymbolResolution",
         "clangCodeGen",
         "clangFrontend",
         "clangDriver",
@@ -420,6 +426,7 @@ fn emit_static_links(
         "lldCommon",
         "LLVMLibDriver",
         "LLVMDlltoolDriver",
+        "LLVMABI",
         // Second pass for Clang's static archive cycles. This mirrors the
         // transitive sequence exported by ClangConfig.cmake.
         "clangIndex",

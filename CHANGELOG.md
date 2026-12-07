@@ -4,6 +4,26 @@ All notable changes to RCC are documented in this file. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and RCC follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-07
+
+### Changed
+
+- Upgraded the statically linked Clang/LLD/llvm-ar engine and embedded resource packs from LLVM 22.1.8 to **LLVM 23.1.7**, natively supporting macOS 27 SDK `.tbd` (`arm64e.x1`) stubs and removing the LLVM 22 `arm64e.x1` backport patch.
+
+### Added
+
+- Native macOS deployment-target floor enforcement and upward override: requests via `-mmacos-version-min=` / `-mmacosx-version-min=` below the profile floor clamp back to the floor, while valid versions at or above it update both `-mmacosx-version-min=` and `--target=<arch>-apple-macosx<ver>` (accepting canonical `arm64-apple-macos`), with matching `ld64.lld` `-platform_version` and `-macosx_version_min` floor validation.
+- Windows MSVC `lld-link` support in `rcc` and `cargo-rcc`: `cargo-rcc` selects `ToolKind::Linker` (`lld-link`) for `*-pc-windows-msvc` hosts and targets, `layout` injects the bound MSVC toolset and Windows SDK `/libpath:` directories (including `clang_rt` builtins) while bypassing `/libpath:` injection in `/lib` archive mode, `dispatch` validates profile-matching `/machine:` / `-machine:` arguments, and `policy` decodes UTF-16LE and UTF-16BE BOM response files.
+- Pure-Python RPM/cpio archive extraction fallback (`scripts/lib/extract-rpm.py`) when `rpm2cpio`/`cpio` or `bsdtar` are unavailable.
+- Electron 45.6.1 three-platform (Linux x86_64 glibc 2.17, macOS arm64, Windows x64 MSVC) cross-compilation example and verifier (`examples/electron/`).
+
+### Fixed
+
+- Built Linux musl and Windows gnullvm AArch64 `compiler-rt` builtins with `-DCOMPILER_RT_BAREMETAL_BUILD=OFF` so LLVM 23 defines `__arm_sme_state` and avoids missing symbols on AArch64 links.
+- Built thin `arm64` and `x86_64` Darwin `compiler-rt` slices (`stage-darwin-compiler-rt.sh`) and combined universal `libclang_rt.osx.a` via `llvm-lipo` on Linux hosts.
+- Used `zstd --long=31` when unpacking Windows LLVM release archives so LLVM 23 `.tar.zst` bundles extract reliably.
+- Cleared ambient `RCC_*` path overrides in `provider` unit tests so `scripts/check.sh` succeeds when external SDK environment variables are set.
+
 ## [0.3.0] - 2026-11-30
 
 ### Added
@@ -80,6 +100,7 @@ All notable changes to RCC are documented in this file. The format is based on
   registry, and the `cargo-rcc` adapter. Host controllers for macOS AArch64,
   Linux x86_64, and Windows x86_64-msvc.
 
+[0.4.0]: https://github.com/ikey4u/rcc/releases/tag/v0.4.0
 [0.3.0]: https://github.com/ikey4u/rcc/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ikey4u/rcc/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ikey4u/rcc/releases/tag/v0.1.0

@@ -71,7 +71,7 @@ target_triple=$arch-unknown-linux-gnu
 script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repository=$(CDPATH= cd -- "$script_directory/.." && pwd)
 
-if [ ! -d "$stage/lib/clang/22" ]; then
+if [ ! -d "$stage/lib/clang/23" ]; then
     echo "stage directory is missing Clang resources: $stage" >&2
     exit 66
 fi
@@ -190,12 +190,12 @@ rewrite_linker_scripts "$sysroot_destination/lib"
 # Prebuild LLVM libc++ / libc++abi / libunwind against this 2.17 sysroot.
 # rustc linux-gnu always passes -lgcc_s; point that at libunwind so the
 # binary stays free of DT_NEEDED libgcc_s.so.1.
-llvm_source=${RCC_LLVM_SOURCE_DIR:-$repository/inner/llvm-engine/llvm-project-22.1.8.src}
-bootstrap_prefix=${RCC_LLVM_BOOTSTRAP_PREFIX:-$repository/inner/llvm-engine/LLVM-22.1.8-macOS-ARM64}
+llvm_source=${RCC_LLVM_SOURCE_DIR:-$repository/inner/llvm-engine/llvm-project-23.1.7.src}
+bootstrap_prefix=${RCC_LLVM_BOOTSTRAP_PREFIX:-$repository/inner/llvm-engine/llvm-build}
 cxx_build=${RCC_LINUX_GNU_LIBCXX_BUILD:-$(dirname "$llvm_source")/libcxx-linux-$arch-gnu}
 "$script_directory/stage-linux-x86_64-libcxx.sh" \
     "$sysroot_destination" \
-    "$stage/lib/clang/22" \
+    "$stage/lib/clang/23" \
     "$llvm_source" \
     "$bootstrap_prefix" \
     "$target_triple" \
@@ -247,6 +247,6 @@ test ! -d "$sysroot_destination/usr/lib/gconv"
 
 # compiler-rt builtins were staged with musl; they are target objects without
 # libc and can be reused for gnu C until a gnu-specific rebuild is added.
-test -f "$stage/lib/clang/22/lib/linux/libclang_rt.builtins-$arch.a"
+test -f "$stage/lib/clang/23/lib/linux/libclang_rt.builtins-$arch.a"
 
 echo "staged linux $arch gnu glibc 2.17 sysroot at $sysroot_destination"

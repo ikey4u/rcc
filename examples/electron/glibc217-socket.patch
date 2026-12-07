@@ -1,0 +1,18 @@
+diff --git a/sandbox/policy/linux/bpf_network_policy_linux.cc b/sandbox/policy/linux/bpf_network_policy_linux.cc
+--- a/sandbox/policy/linux/bpf_network_policy_linux.cc
++++ b/sandbox/policy/linux/bpf_network_policy_linux.cc
+@@ -11,12 +11,13 @@
+ #include <linux/net.h>
+ #include <linux/netlink.h>
+ #include <linux/sockios.h>
+-#include <linux/wireless.h>
+ #include <netinet/in.h>
+ #include <netinet/tcp.h>
+ #include <sys/inotify.h>
+ #include <sys/mman.h>
+ #include <sys/socket.h>
++// Older wireless headers require the complete libc sockaddr type.
++#include <linux/wireless.h>
+ #include <unistd.h>
+ 
+ #include "base/feature_list.h"

@@ -21,8 +21,7 @@
 #     -> mise release
 #     -> copy dist/bin/{cargo-rcc,rcc} to INSTALL_DIR (default ~/.cargo/bin)
 #   mise run build:release -- \
-#     .cache/LLVM-22.1.8-macOS-ARM64.tar.xz \
-#     .cache/llvm-project-22.1.8.src.tar.xz \
+#     .cache/llvm-project-23.1.7.src.tar.xz \
 #     .cache/musl-1.2.5.tar.gz \
 #     /absolute/path/to/new-output-directory
 

@@ -423,7 +423,7 @@ fn linux_musl(
         Some(&format!("sysroot-linux-{arch}-musl125")),
         None,
         linux_musl_tools(),
-        &["lib/clang/22/include", "sysroot/usr/include"],
+        &["lib/clang/23/include", "sysroot/usr/include"],
         &["sysroot/usr/lib"],
         &[],
     )
@@ -471,7 +471,7 @@ fn linux_glibc(
         Some(&format!("sysroot-linux-{arch}-gnu-glibc217")),
         None,
         linux_musl_tools(),
-        &["lib/clang/22/include", "sysroot/usr/include"],
+        &["lib/clang/23/include", "sysroot/usr/include"],
         &[
             "sysroot/usr/lib",
             "sysroot/lib",
@@ -511,7 +511,7 @@ fn windows_gnu(id: &str, kind: ProfileKind) -> Profile {
         Some("sysroot-windows-x86_64-gnu"),
         None,
         windows_gnu_tools(),
-        &["lib/clang/22/include", "sysroot/include"],
+        &["lib/clang/23/include", "sysroot/include"],
         &["sysroot/lib"],
         &[],
     )
@@ -549,7 +549,7 @@ fn windows_gnullvm(id: &str, kind: ProfileKind, arch: &str) -> Profile {
         None,
         windows_gnu_tools(),
         &[
-            "lib/clang/22/include",
+            "lib/clang/23/include",
             "sysroot/include",
             "sysroot/include/c++/v1",
         ],
@@ -588,7 +588,7 @@ fn windows_msvc(id: &str, kind: ProfileKind, arch: &str) -> Profile {
         None,
         Some(WINDOWS_MSVC_PROVIDER),
         windows_msvc_tools(),
-        &["lib/clang/22/include"],
+        &["lib/clang/23/include"],
         &[],
         &[],
     )
@@ -625,7 +625,7 @@ fn macos(id: &str, kind: ProfileKind, arch: &str, minimum_os: &str) -> Profile {
         None,
         Some(APPLE_DEVELOPER_PROVIDER),
         macos_tools(),
-        &["lib/clang/22/include", "lib/c++/v1"],
+        &["lib/clang/23/include", "lib/c++/v1"],
         &["sdk/usr/lib"],
         &["sdk/System/Library/Frameworks"],
     )

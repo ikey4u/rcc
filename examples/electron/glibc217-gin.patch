@@ -1,0 +1,19 @@
+diff --git a/gin/thread_isolation.cc b/gin/thread_isolation.cc
+--- a/gin/thread_isolation.cc
++++ b/gin/thread_isolation.cc
+@@ -65,6 +65,7 @@ int PkeyAlloc(int access_rights) {
+   return pkey_alloc(0, access_rights);
+ }
+ 
++#ifdef PKEY_DISABLE_WRITE
+ uint32_t Rdpkru() {
+   uint32_t pkru;
+   asm volatile(".byte 0x0f,0x01,0xee\n" : "=a"(pkru) : "c"(0), "d"(0));
+@@ -76,6 +77,7 @@ void Wrpkru(uint32_t pkru) {
+ }
+ 
+ static constexpr uint32_t kBitsPerPkey = 2;
++#endif  // PKEY_DISABLE_WRITE
+ 
+ void PkeyDisableWriteAccess(int pkey) {
+ #ifdef PKEY_DISABLE_WRITE

@@ -4,24 +4,26 @@
 # RCC_APPLE_SDK_ROOT at runtime.
 set -eu
 
-resource_archive=${RCC_LLVM_RESOURCE_ARCHIVE:-}
 musl_archive=${RCC_MUSL_SOURCE_ARCHIVE:-}
 
 case "$#" in
     4)
-        resource_archive=$1
+        echo "warning: ignoring obsolete first resource-archive argument $1" >&2
         source_archive=$2
         musl_archive=$3
         output=$4
         ;;
     3)
-        resource_archive=$1
-        source_archive=$2
+        source_archive=$1
+        musl_archive=$2
         output=$3
         ;;
+    2)
+        source_archive=$1
+        output=$2
+        ;;
     *)
-        echo "usage: $0 <LLVM-22.1.8-macOS-ARM64.tar.xz> <LLVM source archive> <musl archive> <new-output-dir>" >&2
-        echo "the macOS ARM64 archive is a resource source only (Clang headers, Darwin compiler-rt)" >&2
+        echo "usage: $0 <llvm-project-23.1.7.src.tar.xz> <musl archive> <new-output-dir>" >&2
         exit 64
         ;;
 esac
@@ -31,11 +33,10 @@ if [ -z "$musl_archive" ]; then
     exit 64
 fi
 
-resource_expected_sha256=f260f4f7c0d430828a81ae8a3826a1d63fc0963ec2459489308cc23b1f7eab4f
-source_expected_sha256=922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888
-source_root=llvm-project-22.1.8.src
+source_expected_sha256=dad1251bcc0b96000c6dc68097b571b7de9794cb77c30c0adbd35d297de6923c
+source_root=llvm-project-23.1.7.src
 
-for archive in "$resource_archive" "$source_archive" "$musl_archive"; do
+for archive in "$source_archive" "$musl_archive"; do
     if [ ! -f "$archive" ]; then
         echo "archive is not a regular file: $archive" >&2
         exit 66
@@ -46,11 +47,6 @@ if [ -e "$output" ]; then
     exit 73
 fi
 
-resource_actual_sha256=$(sha256sum "$resource_archive" | awk '{print $1}')
-if [ "$resource_actual_sha256" != "$resource_expected_sha256" ]; then
-    echo "LLVM resource archive digest mismatch: expected $resource_expected_sha256, got $resource_actual_sha256" >&2
-    exit 65
-fi
 source_actual_sha256=$(sha256sum "$source_archive" | awk '{print $1}')
 if [ "$source_actual_sha256" != "$source_expected_sha256" ]; then
     echo "LLVM source archive digest mismatch: expected $source_expected_sha256, got $source_actual_sha256" >&2
@@ -73,28 +69,28 @@ default_archive() {
 }
 
 linux_host=${RCC_LINUX_HOST:-x86_64-unknown-linux-gnu}
-linux_bootstrap_name=LLVM-22.1.8-Linux-X64.tar.xz
-linux_bootstrap_root=LLVM-22.1.8-Linux-X64
-linux_bootstrap_expected_sha256=df0e1ecf16caf3489a272a5eea4eec9b0d82878f6477fa309504f918a0006384
-linux_pack_id=llvm-22.1.8-linux-x64-static
-linux_pack_file=llvm-22.1.8-linux-x64.rccpack
-linux_engine_dir=llvm-engine-linux
+linux_bootstrap_name=LLVM-23.1.7-Linux-X64.tar.xz
+linux_bootstrap_root=LLVM-23.1.7-Linux-X64
+linux_bootstrap_expected_sha256=18d3b71c62d87d2593e10fb8043b2c7484f3467fd2628c0055ff4629bfe48d78
+linux_pack_id=llvm-23.1.7-linux-x64-static
+linux_pack_file=llvm-23.1.7-linux-x64.rccpack
+linux_engine_dir=llvm-engine-linux-23
 linux_host_profile=host-linux-x86_64-gnu-glibc217
 linux_linker_env=CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER
 case "$linux_host" in
     x86_64-unknown-linux-gnu) ;;
     aarch64-unknown-linux-gnu)
-        linux_bootstrap_name=LLVM-22.1.8-Linux-ARM64.tar.xz
-        linux_bootstrap_root=LLVM-22.1.8-Linux-ARM64
-        linux_arm64_lock=$repository/toolchains/llvm-22.1.8-linux-arm64.lock.json
+        linux_bootstrap_name=LLVM-23.1.7-Linux-ARM64.tar.xz
+        linux_bootstrap_root=LLVM-23.1.7-Linux-ARM64
+        linux_arm64_lock=$repository/toolchains/llvm-23.1.7-linux-arm64.lock.json
         if [ ! -f "$linux_arm64_lock" ]; then
             echo "missing $linux_arm64_lock" >&2
             exit 66
         fi
         linux_bootstrap_expected_sha256=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["sha256"])' "$linux_arm64_lock")
-        linux_pack_id=llvm-22.1.8-linux-arm64-static
-        linux_pack_file=llvm-22.1.8-linux-arm64.rccpack
-        linux_engine_dir=llvm-engine-linux-arm64
+        linux_pack_id=llvm-23.1.7-linux-arm64-static
+        linux_pack_file=llvm-23.1.7-linux-arm64.rccpack
+        linux_engine_dir=llvm-engine-linux-arm64-23
         linux_host_profile=host-linux-aarch64-gnu-glibc217
         linux_linker_env=CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER
         ;;
@@ -140,7 +136,7 @@ if [ ! -d "$temporary/$source_root/llvm" ]; then
 fi
 
 source_directory=$temporary/$source_root
-llvm_build_directory=$temporary/llvm-build
+llvm_build_directory=${RCC_LLVM_BUILD_DIR:-$temporary/llvm-build}
 if [ ! -d "$source_directory/llvm" ] || [ ! -d "$source_directory/clang" ] || [ ! -d "$source_directory/lld" ]; then
     echo "LLVM source archive has an unexpected layout: $source_directory" >&2
     exit 65
@@ -179,7 +175,7 @@ if [ -f "$linux_bootstrap_archive" ]; then
         fi
     fi
 fi
-if [ -z "$bootstrap_prefix" ]; then
+if [ -z "$bootstrap_prefix" ] && { [ "${RCC_LLVM_SKIP_CMAKE:-0}" != 1 ] || [ ! -f "$llvm_build_directory/build.ninja" ]; }; then
     if ! command -v clang >/dev/null 2>&1 || ! command -v clang++ >/dev/null 2>&1; then
         echo "system clang/clang++ is required to compile the LLVM engine" >&2
         exit 69
@@ -232,7 +228,7 @@ if [ -z "$identity_targets" ] || [ -z "$identity_build_type" ] || [ -z "$identit
     exit 64
 fi
 engine_patch_identity=$(printf '%.12s' "$engine_patch_sha256")
-engine_build_id=llvm-22.1.8-$identity_targets-elf-$identity_build_type-$identity_lto-ca7933e47d3a-patch-$engine_patch_identity
+engine_build_id=llvm-23.1.7-$identity_targets-elf-$identity_build_type-$identity_lto-patch-$engine_patch_identity
 
 case "$build_jobs" in
     ''|*[!0-9]*)
@@ -253,61 +249,66 @@ if ! command -v "$ninja_command" >/dev/null 2>&1; then
     exit 69
 fi
 
-echo "configuring static LLVM engine ($targets_to_build, $build_type, LTO=$llvm_lto)"
-set -- \
-    "$cmake_command" \
-    -S "$source_directory/llvm" \
-    -B "$llvm_build_directory" \
-    -G Ninja \
-    "-DCMAKE_MAKE_PROGRAM=$ninja_command" \
-    "-DCMAKE_BUILD_TYPE=$build_type" \
-    "-DPython3_EXECUTABLE=$python_executable" \
-    '-DLLVM_ENABLE_PROJECTS=clang;lld' \
-    "-DLLVM_TARGETS_TO_BUILD=$targets_to_build" \
-    "-DLLVM_ENABLE_LTO=$llvm_lto" \
-    -DBUILD_SHARED_LIBS=OFF \
-    -DLLVM_BUILD_LLVM_DYLIB=OFF \
-    -DLLVM_LINK_LLVM_DYLIB=OFF \
-    -DLLVM_ENABLE_ASSERTIONS=OFF \
-    -DLLVM_ENABLE_ZLIB=OFF \
-    -DLLVM_ENABLE_ZSTD=OFF \
-    -DLLVM_ENABLE_LIBXML2=OFF \
-    -DLLVM_ENABLE_LIBEDIT=OFF \
-    -DLLVM_ENABLE_LIBPFM=OFF \
-    -DLLVM_ENABLE_CURL=OFF \
-    -DLLVM_ENABLE_HTTPLIB=OFF \
-    -DLLVM_ENABLE_BINDINGS=OFF \
-    -DLLVM_ENABLE_TERMINFO=OFF \
-    -DLLVM_INCLUDE_TESTS=OFF \
-    -DLLVM_INCLUDE_EXAMPLES=OFF \
-    -DLLVM_INCLUDE_BENCHMARKS=OFF \
-    -DLLVM_BUILD_DOCS=OFF \
-    -DLLVM_BUILD_RUNTIME=OFF \
-    -DLLVM_INSTALL_UTILS=OFF \
-    -DCLANG_ENABLE_STATIC_ANALYZER=OFF \
-    -DCLANG_ENABLE_ARCMT=OFF \
-    -DCLANG_INCLUDE_TESTS=OFF
-if [ -n "$bootstrap_prefix" ]; then
-    set -- "$@" \
-        "-DCMAKE_C_COMPILER=$bootstrap_prefix/bin/clang" \
-        "-DCMAKE_CXX_COMPILER=$bootstrap_prefix/bin/clang++"
+if [ "${RCC_LLVM_SKIP_CMAKE:-0}" = 1 ] && [ -f "$llvm_build_directory/build.ninja" ]; then
+    echo "reusing configured static LLVM engine at $llvm_build_directory"
 else
-    set -- "$@" \
-        -DCMAKE_C_COMPILER=clang \
-        -DCMAKE_CXX_COMPILER=clang++
-fi
-if [ -n "${RCC_LLVM_CMAKE_INIT_CACHE:-}" ]; then
-    if [ ! -f "$RCC_LLVM_CMAKE_INIT_CACHE" ]; then
-        echo "RCC_LLVM_CMAKE_INIT_CACHE is not a regular file" >&2
-        exit 66
+    echo "configuring static LLVM engine ($targets_to_build, $build_type, LTO=$llvm_lto)"
+    set -- \
+        "$cmake_command" \
+        -S "$source_directory/llvm" \
+        -B "$llvm_build_directory" \
+        -G Ninja \
+        "-DCMAKE_MAKE_PROGRAM=$ninja_command" \
+        "-DCMAKE_BUILD_TYPE=$build_type" \
+        "-DPython3_EXECUTABLE=$python_executable" \
+        '-DLLVM_ENABLE_PROJECTS=clang;lld' \
+        "-DLLVM_TARGETS_TO_BUILD=$targets_to_build" \
+        "-DLLVM_ENABLE_LTO=$llvm_lto" \
+        -DBUILD_SHARED_LIBS=OFF \
+        -DLLVM_BUILD_LLVM_DYLIB=OFF \
+        -DLLVM_LINK_LLVM_DYLIB=OFF \
+        -DLLVM_ENABLE_ASSERTIONS=OFF \
+        -DLLVM_ENABLE_ZLIB=OFF \
+        -DLLVM_ENABLE_ZSTD=OFF \
+        -DLLVM_ENABLE_LIBXML2=OFF \
+        -DLLVM_ENABLE_LIBEDIT=OFF \
+        -DLLVM_ENABLE_LIBPFM=OFF \
+        -DLLVM_ENABLE_CURL=OFF \
+        -DLLVM_ENABLE_HTTPLIB=OFF \
+        -DLLVM_ENABLE_BINDINGS=OFF \
+        -DLLVM_ENABLE_TERMINFO=OFF \
+        -DLLVM_INCLUDE_TESTS=OFF \
+        -DLLVM_INCLUDE_EXAMPLES=OFF \
+        -DLLVM_INCLUDE_BENCHMARKS=OFF \
+        -DLLVM_BUILD_DOCS=OFF \
+        -DLLVM_BUILD_RUNTIME=OFF \
+        -DLLVM_INSTALL_UTILS=OFF \
+        -DCLANG_ENABLE_STATIC_ANALYZER=OFF \
+        -DCLANG_ENABLE_ARCMT=OFF \
+        -DCLANG_INCLUDE_TESTS=OFF
+    if [ -n "$bootstrap_prefix" ]; then
+        set -- "$@" \
+            "-DCMAKE_C_COMPILER=$bootstrap_prefix/bin/clang" \
+            "-DCMAKE_CXX_COMPILER=$bootstrap_prefix/bin/clang++"
+    else
+        set -- "$@" \
+            -DCMAKE_C_COMPILER=clang \
+            -DCMAKE_CXX_COMPILER=clang++
     fi
-    set -- "$@" -C "$RCC_LLVM_CMAKE_INIT_CACHE"
+    if [ -n "${RCC_LLVM_CMAKE_INIT_CACHE:-}" ]; then
+        if [ ! -f "$RCC_LLVM_CMAKE_INIT_CACHE" ]; then
+            echo "RCC_LLVM_CMAKE_INIT_CACHE is not a regular file" >&2
+            exit 66
+        fi
+        set -- "$@" -C "$RCC_LLVM_CMAKE_INIT_CACHE"
+    fi
+    "$@"
 fi
-"$@"
 
 echo "building static Clang, LLD and llvm-ar libraries"
 "$ninja_command" -C "$llvm_build_directory" -j "$build_jobs" \
     clang lld llvm-ar llvm-ranlib llvm-config llvm-dlltool llvm-windres llvm-nm llvm-lib \
+    llvm-lipo llvm-libtool-darwin \
     lib/libLLVMMCA.a lib/libLLVMX86TargetMCA.a lib/libLLVMDTLTO.a
 
 if [ ! -x "$llvm_build_directory/bin/llvm-ranlib" ] && [ -x "$llvm_build_directory/bin/llvm-ar" ]; then
@@ -318,15 +319,17 @@ if [ ! -x "$llvm_build_directory/bin/ld.lld" ]; then
     exit 65
 fi
 
-# Staging (musl/mingw/libc++) must use a Linux-runnable clang 22. Prefer the
+# Staging (musl/mingw/libc++) must use a Linux-runnable clang 23. Prefer the
 # just-built engine clang so we do not depend on the official Linux-X64 glibc.
 stage_bootstrap=$llvm_build_directory
 if [ -n "$bootstrap_prefix" ] && [ -x "$bootstrap_prefix/bin/clang" ]; then
     stage_bootstrap=$bootstrap_prefix
 fi
-# gnu staging reads these instead of taking LLVM paths as arguments.
+# gnu/darwin staging read these instead of taking LLVM paths as arguments.
+export RCC_LLVM_BUILD_DIR="$llvm_build_directory"
 export RCC_LLVM_SOURCE_DIR="$source_directory"
 export RCC_LLVM_BOOTSTRAP_PREFIX="$stage_bootstrap"
+export RCC_ARCHIVE_CACHE="$archive_cache"
 
 cargo build \
     --manifest-path "$repository/Cargo.toml" \
@@ -336,7 +339,7 @@ cargo build \
 
 stage=$output/stage
 pack=$output/$linux_pack_file
-"$script_directory/stage-llvm-macos-arm64.sh" "$resource_archive" "$stage"
+"$script_directory/stage-llvm-resources.sh" "$llvm_build_directory" "$source_directory" "$stage"
 "$script_directory/stage-darwin-compiler-rt.sh" \
     "$stage" \
     "$source_directory" \
@@ -402,7 +405,7 @@ set -- \
     "$stage" \
     "$pack" \
     --pack-id "$linux_pack_id" \
-    --revision ca7933e47d3a3451d81e72ac174dcb5aa28b59d1 \
+    --revision llvmorg-23.1.7 \
     --host "$linux_host" \
     --profile macos-aarch64 \
     --profile host-macos-aarch64 \
@@ -456,7 +459,7 @@ if [ "$windows_gnu_in_payload" -eq 1 ]; then
     set -- "$@" --profile windows-x86_64-gnu
 fi
 set -- "$@" --profile windows-x86_64-msvc --profile windows-aarch64-msvc
-if [ -f "$stage/lib/clang/22/lib/darwin/.rcc-osx-x86_64" ]; then
+if [ -f "$stage/lib/clang/23/lib/darwin/.rcc-osx-x86_64" ]; then
     set -- "$@" --profile macos-x86_64 --profile host-macos-x86_64
 fi
 "$@"

@@ -7,12 +7,12 @@
 # rcc.exe with rustc. See docs/design/CROSS_BUILD.md.
 #
 # Prerequisites:
-#   RCC_LINUX_LLVM        Linux LLVM 22.1.8 prefix (clang-cl/lld-link/llvm-lib)
-#                         default: inner/llvm-engine-linux/LLVM-22.1.8-Linux-X64
+#   RCC_LINUX_LLVM        Linux LLVM 23.1.7 prefix (clang-cl/lld-link/llvm-lib)
+#                         default: inner/llvm-engine-linux-23/llvm-build
 #   RCC_NATIVE_TOOL_DIR   Linux-native llvm-tblgen/clang-tblgen + runnable
 #                         llvm-config (AArch64;X86)
-#                         default: inner/llvm-engine-linux/llvm-build/bin
-#   RCC_PATCHED_LLVM_SRC  RCC-patched llvm-project-22.1.8 source tree
+#                         default: inner/llvm-engine-linux-23/llvm-build/bin
+#   RCC_PATCHED_LLVM_SRC  RCC-patched llvm-project-23.1.7 source tree
 #   RCC_WIN_MSVC_INCLUDE  ';'-joined MSVC + Windows SDK include dirs (INCLUDE)
 #   RCC_WIN_MSVC_LIB      ';'-joined MSVC + Windows SDK lib dirs (LIB)
 #   RCC_WIN_ISYSTEM_DIR   a directory of space-free symlinks to the MSVC/SDK
@@ -25,12 +25,12 @@ set -euo pipefail
 cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 repo=$PWD; sd=$repo/scripts; jobs=${RCC_LLVM_BUILD_JOBS:-$(nproc)}
 
-LX=${RCC_LINUX_LLVM:-$repo/inner/llvm-engine-linux/LLVM-22.1.8-Linux-X64}
-NATIVE=${RCC_NATIVE_TOOL_DIR:-$repo/inner/llvm-engine-linux/llvm-build/bin}
-SRC=${RCC_PATCHED_LLVM_SRC:-$repo/inner/llvm-engine-linux/llvm-project-22.1.8.src}
+LX=${RCC_LINUX_LLVM:-$repo/inner/llvm-engine-linux-23/llvm-build}
+NATIVE=${RCC_NATIVE_TOOL_DIR:-$repo/inner/llvm-engine-linux-23/llvm-build/bin}
+SRC=${RCC_PATCHED_LLVM_SRC:-$repo/inner/llvm-engine-linux-23/llvm-project-23.1.7.src}
 WH=${RCC_WIN_ISYSTEM_DIR:?set RCC_WIN_ISYSTEM_DIR (msvc/ucrt/shared/um symlinks)}
 out=${1:-$repo/dist/rcc-windows-x64-cross}
-build=$repo/inner/llvm-engine-windows-cross/llvm-build
+build=$repo/inner/llvm-engine-windows-cross-23/llvm-build
 export RCC_LINUX_LLVM=$LX
 export INCLUDE=${RCC_WIN_MSVC_INCLUDE:?set RCC_WIN_MSVC_INCLUDE}
 export LIB=${RCC_WIN_MSVC_LIB:?set RCC_WIN_MSVC_LIB}
@@ -51,6 +51,7 @@ if [ ! -f "$build/lib/LLVMCore.lib" ]; then
     -DLLVM_HOST_TRIPLE=x86_64-pc-windows-msvc -DLLVM_DEFAULT_TARGET_TRIPLE=x86_64-pc-windows-msvc \
     -DLLVM_ENABLE_PROJECTS='clang;lld' -DLLVM_TARGETS_TO_BUILD='AArch64;X86' \
     -DLLVM_ENABLE_LTO=OFF -DBUILD_SHARED_LIBS=OFF -DLLVM_BUILD_LLVM_DYLIB=OFF \
+    -DLLVM_BUILD_LLVM_C_DYLIB=OFF -DLLVM_TOOL_LTO_BUILD=OFF \
     -DLLVM_LINK_LLVM_DYLIB=OFF -DLLVM_ENABLE_ASSERTIONS=OFF -DLLVM_ENABLE_ZLIB=OFF \
     -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF -DLLVM_ENABLE_LIBEDIT=OFF \
     -DLLVM_ENABLE_LIBPFM=OFF -DLLVM_ENABLE_CURL=OFF -DLLVM_ENABLE_HTTPLIB=OFF \
@@ -61,26 +62,29 @@ if [ ! -f "$build/lib/LLVMCore.lib" ]; then
   echo "== build cross engine libraries =="
   ninja -C "$build" -j "$jobs" llvm-libraries \
     lib/LLVMMCA.lib lib/LLVMX86TargetMCA.lib lib/LLVMDTLTO.lib \
-    clangFrontendTool clangCodeGen clangFrontend clangDriver clangSerialization \
+    clangFrontendTool clangDependencyScanning \
+    clangScalableStaticAnalysisFrontend clangScalableStaticAnalysisAnalyses \
+    clangScalableStaticAnalysisSourceTransformation clangScalableStaticAnalysisCore \
+    clangUnifiedSymbolResolution clangCodeGen clangFrontend clangDriver clangSerialization \
     clangSema clangAnalysis clangAnalysisLifetimeSafety clangASTMatchers clangAST \
     clangParse clangAPINotes clangBasic clangEdit clangLex clangRewriteFrontend \
     clangRewrite clangIndex clangToolingCore clangToolingInclusions clangExtractAPI \
     clangSupport clangInstallAPI clangFormat clangOptions \
-    lldMachO lldELF lldMinGW lldCOFF lldCommon LLVMLibDriver LLVMDlltoolDriver
+    lldMachO lldELF lldMinGW lldCOFF lldCommon LLVMLibDriver LLVMDlltoolDriver LLVMABI
 fi
 
 stubs=$out/windows-jit-stubs.obj
 mkdir -p "$out"
 "$LX/bin/clang-cl" --target=x86_64-pc-windows-msvc /O1 /c /Fo"$stubs" "$sd/cross/windows-jit-stubs.c"
 
-pack=${RCC_WINDOWS_PACK:-$out/llvm-22.1.8-windows-x64.rccpack}
+pack=${RCC_WINDOWS_PACK:-$out/llvm-23.1.7-windows-x64.rccpack}
 test -f "$pack" || { echo "set RCC_WINDOWS_PACK to a staged Windows pack (see CROSS_BUILD.md)"; exit 66; }
 
 echo "== cross-link rcc.exe (x86_64-pc-windows-msvc) =="
 env \
   RCC_LLVM_BUILD_DIR="$build" RCC_LLVM_SOURCE_DIR="$SRC" RCC_LLVM_BOOTSTRAP_PREFIX="$LX" \
-  RCC_LLVM_SOURCE_SHA256=922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888 \
-  RCC_ENGINE_BUILD_ID=llvm-22.1.8-aarch64-x86-coff-minsizerel-nolto-ca7933e47d3a-cross-linux \
+  RCC_LLVM_SOURCE_SHA256=dad1251bcc0b96000c6dc68097b571b7de9794cb77c30c0adbd35d297de6923c \
+  RCC_ENGINE_BUILD_ID=llvm-23.1.7-aarch64-x86-coff-minsizerel-nolto-cross-linux \
   RCC_EMBED_PACK="$pack" RCC_LLVM_CONFIG="$NATIVE/llvm-config" \
   RCC_LLVM_SYSTEM_LIBS="-lpsapi -lshell32 -lole32 -luuid -ladvapi32 -lws2_32 -lntdll -lucrt" \
   RCC_ENGINE_EXTRA_CXXFLAGS="--target=x86_64-pc-windows-msvc -isystem $WH/msvc -isystem $WH/ucrt -isystem $WH/shared -isystem $WH/um" \

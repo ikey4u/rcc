@@ -13,7 +13,7 @@ sh -n scripts/install.sh
 sh -n scripts/setup.sh
 sh -n scripts/check.sh
 sh -n scripts/check-metadata.sh
-sh -n scripts/stage-llvm-macos-arm64.sh
+sh -n scripts/stage-llvm-resources.sh
 sh -n scripts/stage-linux-x86_64-libcxx.sh
 sh -n scripts/stage-linux-musl.sh
 sh -n scripts/stage-linux-x86_64-musl.sh
@@ -27,8 +27,7 @@ sh -n scripts/ensure-linux-x86_64-glibc-guest.sh
 sh -n scripts/repack-linux-x86_64-gnu-glibc217.sh
 sh -n examples/libcap-ng-linux/stage.sh
 python3 -m json.tool examples/libcap-ng-linux/libcap-ng-0.8.5.lock.json >/dev/null
-python3 -m json.tool toolchains/llvm-22.1.8-macos-arm64.lock.json >/dev/null
-python3 -m json.tool toolchains/llvm-project-22.1.8-source.lock.json >/dev/null
+python3 -m json.tool toolchains/llvm-project-23.1.7-source.lock.json >/dev/null
 python3 -m json.tool toolchains/musl-1.2.5.lock.json >/dev/null
 python3 -m json.tool toolchains/glibc-2.17-centos7-runtime.lock.json >/dev/null
 python3 -m json.tool toolchains/glibc-headers-2.17-centos7.lock.json >/dev/null
@@ -57,11 +56,12 @@ sh -n scripts/verify-macos.sh
 sh -n scripts/verify-sqlite.sh
 python3 -m json.tool toolchains/sqlite-amalgamation-3500400.lock.json >/dev/null
 python3 -m py_compile scripts/lib/flatten-apple-sdk.py
+python3 -m py_compile scripts/lib/extract-rpm.py
 sh -n scripts/lib/posix.sh
 python3 -m py_compile scripts/extract-embedded-pack.py
 python3 -m json.tool toolchains/mingw-w64-12.0.0.lock.json >/dev/null
-python3 -m json.tool toolchains/llvm-22.1.8-linux-x64.lock.json >/dev/null
-python3 -m json.tool toolchains/llvm-22.1.8-linux-arm64.lock.json >/dev/null
-python3 -m json.tool toolchains/llvm-22.1.8-windows-x64.lock.json >/dev/null
-python3 -m json.tool toolchains/llvm-22.1.8-windows-arm64.lock.json >/dev/null
+python3 -m json.tool toolchains/llvm-23.1.7-linux-x64.lock.json >/dev/null
+python3 -m json.tool toolchains/llvm-23.1.7-linux-arm64.lock.json >/dev/null
+python3 -m json.tool toolchains/llvm-23.1.7-windows-x64.lock.json >/dev/null
+python3 -m json.tool toolchains/llvm-23.1.7-windows-arm64.lock.json >/dev/null
 python3 -m json.tool toolchains/macosx-11.3-sdk.lock.json >/dev/null

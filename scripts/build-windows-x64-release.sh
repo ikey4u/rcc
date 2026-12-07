@@ -3,24 +3,26 @@
 # sysroots in the embedded pack. Apple SDK and Windows SDK are never packed.
 set -eu
 
-resource_archive=${RCC_LLVM_RESOURCE_ARCHIVE:-}
 musl_archive=${RCC_MUSL_SOURCE_ARCHIVE:-}
 
 case "$#" in
     4)
-        resource_archive=$1
+        echo "warning: ignoring obsolete first resource-archive argument $1" >&2
         source_archive=$2
         musl_archive=$3
         output=$4
         ;;
     3)
-        resource_archive=$1
-        source_archive=$2
+        source_archive=$1
+        musl_archive=$2
         output=$3
         ;;
+    2)
+        source_archive=$1
+        output=$2
+        ;;
     *)
-        echo "usage: $0 <LLVM-22.1.8-macOS-ARM64.tar.xz> <LLVM source archive> <musl archive> <new-output-dir>" >&2
-        echo "the macOS ARM64 archive is a resource source only (Clang headers, Darwin compiler-rt)" >&2
+        echo "usage: $0 <llvm-project-23.1.7.src.tar.xz> <musl archive> <new-output-dir>" >&2
         exit 64
         ;;
 esac
@@ -45,23 +47,23 @@ repository=$(CDPATH= cd -- "$script_directory/.." && pwd)
 archive_cache=${RCC_ARCHIVE_CACHE:-$repository/.cache}
 
 windows_host=${RCC_WINDOWS_HOST:-x86_64-pc-windows-msvc}
-windows_bootstrap_name=clang+llvm-22.1.8-x86_64-pc-windows-msvc.tar.xz
-windows_bootstrap_root=clang+llvm-22.1.8-x86_64-pc-windows-msvc
-windows_bootstrap_expected_sha256=d96c2cc1736f4eb7fa43cb9bbdf56d93551a9ae0a9aadb9c99c3c3b2b712a234
-windows_pack_id=llvm-22.1.8-windows-x64-static
-windows_pack_file=llvm-22.1.8-windows-x64.rccpack
-windows_engine_dir=llvm-engine-windows
+windows_bootstrap_name=clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.zst
+windows_bootstrap_root=clang+llvm-23.1.7-x86_64-pc-windows-msvc
+windows_bootstrap_expected_sha256=525654af41500b4ead89a02f1657d23fc1351ffb3950a936155fd19bf77c5322
+windows_pack_id=llvm-23.1.7-windows-x64-static
+windows_pack_file=llvm-23.1.7-windows-x64.rccpack
+windows_engine_dir=llvm-engine-windows-23
 windows_host_profile=host-windows-x86_64-msvc
 windows_linker_env=CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER
 case "$windows_host" in
     x86_64-pc-windows-msvc) ;;
     aarch64-pc-windows-msvc)
-        windows_bootstrap_name=clang+llvm-22.1.8-aarch64-pc-windows-msvc.tar.xz
-        windows_bootstrap_root=clang+llvm-22.1.8-aarch64-pc-windows-msvc
-        windows_bootstrap_expected_sha256=de718c58ebbc5f61d58c17b90457fcf42983bc2c4a4aba3c010d108713bfd7f1
-        windows_pack_id=llvm-22.1.8-windows-arm64-static
-        windows_pack_file=llvm-22.1.8-windows-arm64.rccpack
-        windows_engine_dir=llvm-engine-windows-arm64
+        windows_bootstrap_name=clang+llvm-23.1.7-aarch64-pc-windows-msvc.tar.zst
+        windows_bootstrap_root=clang+llvm-23.1.7-aarch64-pc-windows-msvc
+        windows_bootstrap_expected_sha256=2e4f02678e1c895e9fcc86b2da544fb35b3622d8b2dc46a591b54980ed462d7b
+        windows_pack_id=llvm-23.1.7-windows-arm64-static
+        windows_pack_file=llvm-23.1.7-windows-arm64.rccpack
+        windows_engine_dir=llvm-engine-windows-arm64-23
         windows_host_profile=host-windows-aarch64-msvc
         windows_linker_env=CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER
         ;;
@@ -83,11 +85,10 @@ case "$windows_host" in
         ;;
 esac
 
-resource_expected_sha256=f260f4f7c0d430828a81ae8a3826a1d63fc0963ec2459489308cc23b1f7eab4f
-source_expected_sha256=922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888
-source_root=llvm-project-22.1.8.src
+source_expected_sha256=dad1251bcc0b96000c6dc68097b571b7de9794cb77c30c0adbd35d297de6923c
+source_root=llvm-project-23.1.7.src
 
-for archive in "$resource_archive" "$source_archive" "$musl_archive"; do
+for archive in "$source_archive" "$musl_archive"; do
     if [ ! -f "$archive" ]; then
         echo "archive is not a regular file: $archive" >&2
         exit 66
@@ -99,11 +100,6 @@ else
     mkdir -p "$output"
 fi
 
-resource_actual_sha256=$(file_sha256 "$resource_archive")
-if [ "$resource_actual_sha256" != "$resource_expected_sha256" ]; then
-    echo "LLVM resource archive digest mismatch: expected $resource_expected_sha256, got $resource_actual_sha256" >&2
-    exit 65
-fi
 source_actual_sha256=$(file_sha256 "$source_archive")
 if [ "$source_actual_sha256" != "$source_expected_sha256" ]; then
     echo "LLVM source archive digest mismatch: expected $source_expected_sha256, got $source_actual_sha256" >&2
@@ -174,9 +170,18 @@ if [ -f "$windows_bootstrap_archive" ]; then
     fi
     if ! find_tool "$temporary/$windows_bootstrap_root" clang++ >/dev/null; then
         echo "extracting Windows LLVM bootstrap archive"
-        if ! tar -xf "$windows_bootstrap_archive" -C "$temporary"; then
-            echo "tar reported errors extracting Windows LLVM bootstrap (Windows symlink limits are common)"
-        fi
+        case "$windows_bootstrap_archive" in
+            *.tar.zst)
+                if ! (zstd --long=31 -dc "$windows_bootstrap_archive" | tar -xf - -C "$temporary"); then
+                    echo "tar reported errors extracting Windows LLVM bootstrap (Windows symlink limits are common)"
+                fi
+                ;;
+            *)
+                if ! tar -xf "$windows_bootstrap_archive" -C "$temporary"; then
+                    echo "tar reported errors extracting Windows LLVM bootstrap (Windows symlink limits are common)"
+                fi
+                ;;
+        esac
     fi
     ensure_llvm_bin_aliases "$temporary/$windows_bootstrap_root"
     if clangxx=$(find_tool "$temporary/$windows_bootstrap_root" clang++); then
@@ -240,7 +245,7 @@ if [ -z "$identity_targets" ] || [ -z "$identity_build_type" ] || [ -z "$identit
     exit 64
 fi
 engine_patch_identity=$(printf '%.12s' "$engine_patch_sha256")
-engine_build_id=llvm-22.1.8-$identity_targets-coff-$identity_build_type-$identity_lto-ca7933e47d3a-patch-$engine_patch_identity
+engine_build_id=llvm-23.1.7-$identity_targets-coff-$identity_build_type-$identity_lto-patch-$engine_patch_identity
 
 case "$build_jobs" in
     ''|*[!0-9]*)
@@ -322,8 +327,9 @@ echo "building static Clang, LLD and llvm-ar libraries"
 # fails to emit Clang ASTContext placement new[] and we do not need that
 # binary: native entries and sysroot staging use the official MSVC bootstrap.
 "$ninja_command" -C "$llvm_build_directory" -j "$build_jobs" \
-    llvm-libraries \
-    lld llvm-ar llvm-ranlib llvm-config llvm-dlltool llvm-windres llvm-nm llvm-lib
+    llvm-libraries clang-headers \
+    lld llvm-ar llvm-ranlib llvm-config llvm-dlltool llvm-windres llvm-nm llvm-lib \
+    llvm-lipo llvm-libtool-darwin
 ensure_llvm_bin_aliases "$llvm_build_directory"
 
 if ! find_tool "$llvm_build_directory" llvm-ranlib >/dev/null \
@@ -346,8 +352,10 @@ if [ -n "$bootstrap_prefix" ] && find_tool "$bootstrap_prefix" clang >/dev/null;
     stage_bootstrap=$bootstrap_prefix
 fi
 ensure_llvm_bin_aliases "$stage_bootstrap"
+export RCC_LLVM_BUILD_DIR="$llvm_build_directory"
 export RCC_LLVM_SOURCE_DIR="$source_directory"
 export RCC_LLVM_BOOTSTRAP_PREFIX="$stage_bootstrap"
+export RCC_ARCHIVE_CACHE="$archive_cache"
 
 cargo build \
     --manifest-path "$repository/Cargo.toml" \
@@ -358,10 +366,10 @@ cargo build \
 
 stage=$output/stage
 pack=$output/$windows_pack_file
-if [ -d "$stage/lib/clang/22" ]; then
+if [ -d "$stage/lib/clang/23" ]; then
     echo "reusing staged LLVM resources at $stage"
 else
-    "$script_directory/stage-llvm-macos-arm64.sh" "$resource_archive" "$stage"
+    "$script_directory/stage-llvm-resources.sh" "$llvm_build_directory" "$source_directory" "$stage"
 fi
 "$script_directory/stage-darwin-compiler-rt.sh" \
     "$stage" \
@@ -429,7 +437,7 @@ set -- \
     "$stage" \
     "$pack" \
     --pack-id "$windows_pack_id" \
-    --revision ca7933e47d3a3451d81e72ac174dcb5aa28b59d1 \
+    --revision llvmorg-23.1.7 \
     --host "$windows_host" \
     --profile macos-aarch64 \
     --profile host-macos-aarch64 \
@@ -483,7 +491,7 @@ if [ "$windows_gnu_in_payload" -eq 1 ]; then
     set -- "$@" --profile windows-x86_64-gnu --profile host-windows-x86_64-gnu
 fi
 set -- "$@" --profile windows-x86_64-msvc --profile windows-aarch64-msvc
-if [ -f "$stage/lib/clang/22/lib/darwin/.rcc-osx-x86_64" ]; then
+if [ -f "$stage/lib/clang/23/lib/darwin/.rcc-osx-x86_64" ]; then
     set -- "$@" --profile macos-x86_64 --profile host-macos-x86_64
 fi
 "$@"

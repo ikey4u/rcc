@@ -1,0 +1,54 @@
+diff --git a/src/libplatform/default-thread-isolated-allocator.cc b/src/libplatform/default-thread-isolated-allocator.cc
+--- a/src/libplatform/default-thread-isolated-allocator.cc
++++ b/src/libplatform/default-thread-isolated-allocator.cc
+@@ -23,6 +23,7 @@ extern int pkey_free(int pkey) V8_WEAK;
+ 
+ namespace {
+ 
++#ifdef PKEY_DISABLE_WRITE
+ bool KernelHasPkruFix() {
+   // PKU was broken on Linux kernels before 5.13 (see
+   // https://lore.kernel.org/all/20210623121456.399107624@linutronix.de/).
+@@ -39,6 +40,7 @@ bool KernelHasPkruFix() {
+          (kernel == 5 && major == 4 && minor >= 182) ||  // 5.4 >= 5.4.182
+          (kernel == 5 && major == 10 && minor >= 103);   // 5.10 >= 5.10.103
+ }
++#endif  // PKEY_DISABLE_WRITE
+ 
+ int PkeyAlloc() {
+ #ifdef PKEY_DISABLE_WRITE
+diff --git a/src/wasm/wasm-memory-map-descriptor.cc b/src/wasm/wasm-memory-map-descriptor.cc
+--- a/src/wasm/wasm-memory-map-descriptor.cc
++++ b/src/wasm/wasm-memory-map-descriptor.cc
+@@ -7,9 +7,19 @@
+ #if V8_OS_LINUX && !V8_OS_ANDROID
+ #include <sys/mman.h>
+ #include <sys/stat.h>
++#include <sys/syscall.h>
+ #include <unistd.h>
++
++// Linux x86-64 UAPI values absent from the glibc 2.17 sysroot headers.
++#if !defined(__NR_memfd_create) && defined(__x86_64__) && !defined(__ILP32__)
++#define __NR_memfd_create 319
++#endif
++#ifndef MFD_CLOEXEC
++#define MFD_CLOEXEC 0x0001U
++#endif
++
+ // `sys/mman.h defines `MAP_TYPE`, but `MAP_TYPE` also gets defined within V8.
+ // Since we don't need `sys/mman.h`'s `MAP_TYPE`, we undefine it immediately
+ // after the `#include`.
+ #undef MAP_TYPE
+ #endif  // V8_OS_LINUX && !V8_OS_ANDROID
+@@ -74,8 +84,9 @@
+ v8::MaybeLocal<v8::Object> WasmMemoryMapDescriptor::NewFromAnonymous(
+     v8::Isolate* isolate, size_t length, v8::Local<v8::Object> wrapper) {
+   CHECK(v8_flags.wasm_memory_control);
+-#if V8_OS_LINUX && !V8_OS_ANDROID
+-  int fd = memfd_create("wasm_memory_map_descriptor", MFD_CLOEXEC);
++#if V8_OS_LINUX && !V8_OS_ANDROID && defined(__NR_memfd_create)
++  int fd = static_cast<int>(
++      syscall(__NR_memfd_create, "wasm_memory_map_descriptor", MFD_CLOEXEC));
+   if (fd == -1) return {};
+   if (ftruncate(fd, length) == -1) {
+     close(fd);

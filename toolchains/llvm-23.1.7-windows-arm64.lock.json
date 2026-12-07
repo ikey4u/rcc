@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "name": "clang+llvm-23.1.7-aarch64-pc-windows-msvc.tar.zst",
+  "role": "optional_windows_aarch64_bootstrap_only",
+  "source": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang+llvm-23.1.7-aarch64-pc-windows-msvc.tar.zst",
+  "sha256": "2e4f02678e1c895e9fcc86b2da544fb35b3622d8b2dc46a591b54980ed462d7b",
+  "attestation": "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.7/clang+llvm-23.1.7-aarch64-pc-windows-msvc.tar.zst.jsonl",
+  "repository": "https://github.com/llvm/llvm-project",
+  "tag": "llvmorg-23.1.7",
+  "workflow": ".github/workflows/release-binaries.yml@refs/tags/llvmorg-23.1.7",
+  "license": "Apache-2.0 WITH LLVM-exception"
+}

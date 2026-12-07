@@ -1,0 +1,114 @@
+diff --git a/base/memory/platform_shared_memory_region_posix.cc b/base/memory/platform_shared_memory_region_posix.cc
+index d878fd30ef..df3453b4f1 100644
+--- a/base/memory/platform_shared_memory_region_posix.cc
++++ b/base/memory/platform_shared_memory_region_posix.cc
+@@ -2,6 +2,7 @@
+ // Use of this source code is governed by a BSD-style license that can be
+ // found in the LICENSE file.
+ 
++#include "base/posix/linux_file_seals_compat.h"
+ #include "base/memory/platform_shared_memory_region.h"
+ 
+ #include <fcntl.h>
+@@ -66,6 +67,15 @@ std::optional<FDAccessModeError> CheckFDAccessMode(int fd, int expected_mode) {
+ 
+ #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
+ 
++// The Linux UAPI defines these values even when building with libc headers
++// that predate memfd_create and file sealing.
++#ifndef MFD_CLOEXEC
++#define MFD_CLOEXEC 0x0001U
++#endif
++#ifndef MFD_ALLOW_SEALING
++#define MFD_ALLOW_SEALING 0x0002U
++#endif
++
+ // Added in Linux 6.3; not in all sysroot headers yet.
+ #ifndef MFD_NOEXEC_SEAL
+ #define MFD_NOEXEC_SEAL 0x0008U
+diff --git a/base/memory/platform_shared_memory_region_unittest.cc b/base/memory/platform_shared_memory_region_unittest.cc
+index 2f7d5f4726..db0746237c 100644
+--- a/base/memory/platform_shared_memory_region_unittest.cc
++++ b/base/memory/platform_shared_memory_region_unittest.cc
+@@ -15,6 +15,10 @@
+ #include "base/test/gtest_util.h"
+ #include "base/test/test_shared_memory_util.h"
+ #include "build/build_config.h"
++
++#if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
++#include "base/posix/linux_file_seals_compat.h"
++#endif
+ #include "testing/gtest/include/gtest/gtest.h"
+ 
+ #if BUILDFLAG(IS_APPLE)
+diff --git a/mojo/core/channel_linux.cc b/mojo/core/channel_linux.cc
+index 1ba08c1d4a..a0b8d240c9 100644
+--- a/mojo/core/channel_linux.cc
++++ b/mojo/core/channel_linux.cc
+@@ -20,6 +20,7 @@
+ #include <memory>
+ #include <optional>
+ 
++#include "base/posix/linux_file_seals_compat.h"
+ #include "base/bits.h"
+ #include "base/command_line.h"
+ #include "base/compiler_specific.h"
+diff --git a/sandbox/linux/seccomp-bpf-helpers/syscall_parameters_restrictions.cc b/sandbox/linux/seccomp-bpf-helpers/syscall_parameters_restrictions.cc
+index 88e6b30e29..48aeec5541 100644
+--- a/sandbox/linux/seccomp-bpf-helpers/syscall_parameters_restrictions.cc
++++ b/sandbox/linux/seccomp-bpf-helpers/syscall_parameters_restrictions.cc
+@@ -22,6 +22,7 @@
+ #include <time.h>
+ #include <unistd.h>
+ 
++#include "base/posix/linux_file_seals_compat.h"
+ #include "base/allocator/partition_alloc_features.h"
+ #include "base/check.h"
+ #include "base/feature_list.h"
+diff --git a/sandbox/policy/linux/bpf_gpu_policy_linux.cc b/sandbox/policy/linux/bpf_gpu_policy_linux.cc
+index 74333b96d1..96cf600e18 100644
+--- a/sandbox/policy/linux/bpf_gpu_policy_linux.cc
++++ b/sandbox/policy/linux/bpf_gpu_policy_linux.cc
+@@ -10,6 +10,7 @@
+ #include <sys/types.h>
+ #include <unistd.h>
+ 
++#include "base/posix/linux_file_seals_compat.h"
+ #include "base/compiler_specific.h"
+ #include "build/build_config.h"
+ #include "sandbox/linux/bpf_dsl/bpf_dsl.h"
+diff --git a/base/posix/linux_file_seals_compat.h b/base/posix/linux_file_seals_compat.h
+new file mode 100644
+index 0000000000..c00d3aa983
+--- /dev/null
++++ b/base/posix/linux_file_seals_compat.h
+@@ -0,0 +1,29 @@
++// Linux UAPI values missing from older libc fcntl headers.
++#ifndef BASE_POSIX_LINUX_FILE_SEALS_COMPAT_H_
++#define BASE_POSIX_LINUX_FILE_SEALS_COMPAT_H_
++
++#include <fcntl.h>
++
++#ifndef F_ADD_SEALS
++#define F_ADD_SEALS 1033
++#endif
++#ifndef F_GET_SEALS
++#define F_GET_SEALS 1034
++#endif
++#ifndef F_SEAL_SEAL
++#define F_SEAL_SEAL 0x0001
++#endif
++#ifndef F_SEAL_SHRINK
++#define F_SEAL_SHRINK 0x0002
++#endif
++#ifndef F_SEAL_GROW
++#define F_SEAL_GROW 0x0004
++#endif
++#ifndef F_SEAL_WRITE
++#define F_SEAL_WRITE 0x0008
++#endif
++#ifndef F_SEAL_FUTURE_WRITE
++#define F_SEAL_FUTURE_WRITE 0x0010
++#endif
++
++#endif  // BASE_POSIX_LINUX_FILE_SEALS_COMPAT_H_

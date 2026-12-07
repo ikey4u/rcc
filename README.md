@@ -3,7 +3,7 @@
 **A relocatable, hermetic C/C++ cross-toolchain in a single binary.**
 
 One `rcc` multicall executable statically links Clang, LLD, and llvm-ar
-(LLVM 22.1.8). Headers, sysroots, and compiler-rt ship as an embedded resource
+(LLVM 23.1.7). Headers, sysroots, and compiler-rt ship as an embedded resource
 pack. First use verifies that pack and materializes an immutable, read-only
 view; `cc`, `cxx`, `ld.lld` / `ld64.lld` / `lld-link`, `ar`, and `ranlib` are
 hardlinks of that same controller. No system toolchain is ever invoked.
@@ -20,7 +20,7 @@ Design: [docs/design/ARCH.md](docs/design/ARCH.md). Per-OS matrices:
 ## Highlights
 
 - **Single static binary.** One `rcc` multicall executable statically links
-  Clang, LLD, and llvm-ar (LLVM 22.1.8) — no system compiler, no runtime
+  Clang, LLD, and llvm-ar (LLVM 23.1.7) — no system compiler, no runtime
   dependency to install alongside it.
 - **Hermetic and fail-closed.** RCC never invokes the host `clang`, `gcc`, or
   `ld`. Conflicting flags and host search-path variables (`CPATH`, `SDKROOT`,

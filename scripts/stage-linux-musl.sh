@@ -57,7 +57,7 @@ if [ ! -d "$llvm_source/compiler-rt" ]; then
     echo "compiler-rt source is missing under $llvm_source" >&2
     exit 66
 fi
-if [ ! -d "$stage/lib/clang/22" ]; then
+if [ ! -d "$stage/lib/clang/23" ]; then
     echo "stage directory is missing Clang resources: $stage" >&2
     exit 66
 fi
@@ -206,7 +206,7 @@ musl_destdir_cmake=$(native_path "$musl_destdir")
         "-DCMAKE_RANLIB=$ranlib" \
         -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
         -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON \
-        -DCOMPILER_RT_BAREMETAL_BUILD=ON \
+        -DCOMPILER_RT_BAREMETAL_BUILD=OFF \
         -DCOMPILER_RT_BUILD_BUILTINS=ON \
         -DCOMPILER_RT_BUILD_CRT=ON \
         -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
@@ -280,12 +280,12 @@ if [ "$reuse_sysroot" -eq 0 ]; then
 fi
 
 mkdir -p \
-    "$stage/lib/clang/22/lib/linux" \
+    "$stage/lib/clang/23/lib/linux" \
     "$stage/licenses" \
     "$stage/provenance"
-cp -L "$builtins_archive" "$stage/lib/clang/22/lib/linux/libclang_rt.builtins-$arch.a"
-cp -L "$crtbegin_object" "$stage/lib/clang/22/lib/linux/clang_rt.crtbegin-$arch.o"
-cp -L "$crtend_object" "$stage/lib/clang/22/lib/linux/clang_rt.crtend-$arch.o"
+cp -L "$builtins_archive" "$stage/lib/clang/23/lib/linux/libclang_rt.builtins-$arch.a"
+cp -L "$crtbegin_object" "$stage/lib/clang/23/lib/linux/clang_rt.crtbegin-$arch.o"
+cp -L "$crtend_object" "$stage/lib/clang/23/lib/linux/clang_rt.crtend-$arch.o"
 if [ "$reuse_sysroot" -eq 0 ]; then
     if [ -f "$musl_source/COPYRIGHT" ]; then
         cp -L "$musl_source/COPYRIGHT" "$stage/licenses/MUSL-COPYRIGHT"
@@ -301,9 +301,9 @@ cp -L \
     "$stage/provenance/musl-1.2.5.lock.json"
 
 test -f "$sysroot_destination/usr/include/stdio.h"
-test -f "$stage/lib/clang/22/lib/linux/libclang_rt.builtins-$arch.a"
-test -f "$stage/lib/clang/22/lib/linux/clang_rt.crtbegin-$arch.o"
-test -f "$stage/lib/clang/22/lib/linux/clang_rt.crtend-$arch.o"
+test -f "$stage/lib/clang/23/lib/linux/libclang_rt.builtins-$arch.a"
+test -f "$stage/lib/clang/23/lib/linux/clang_rt.crtbegin-$arch.o"
+test -f "$stage/lib/clang/23/lib/linux/clang_rt.crtend-$arch.o"
 test ! -e "$sysroot_destination/bin"
 
 # libc++ atomics on linux need <linux/futex.h>. musl does not ship UAPI
@@ -364,7 +364,7 @@ test -f "$sysroot_destination/usr/include/linux/futex.h"
 cxx_build=${RCC_LINUX_MUSL_LIBCXX_BUILD:-$(dirname "$llvm_source")/libcxx-linux-$arch-musl}
 "$script_directory/stage-linux-x86_64-libcxx.sh" \
     "$sysroot_destination" \
-    "$stage/lib/clang/22" \
+    "$stage/lib/clang/23" \
     "$llvm_source" \
     "$bootstrap_prefix" \
     "$target_triple" \

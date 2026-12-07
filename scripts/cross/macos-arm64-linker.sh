@@ -5,7 +5,7 @@
 # docs/design/CROSS_BUILD.md.
 #
 # Environment:
-#   RCC_LINUX_LLVM      a Linux LLVM 22.1.8 prefix (clang + ld64.lld)
+#   RCC_LINUX_LLVM      a Linux LLVM 23.1.7 prefix (clang + ld64.lld)
 #   RCC_APPLE_SDK_ROOT  unpacked MacOSX*.sdk
 : "${RCC_LINUX_LLVM:?set RCC_LINUX_LLVM}"
 : "${RCC_APPLE_SDK_ROOT:?set RCC_APPLE_SDK_ROOT}"

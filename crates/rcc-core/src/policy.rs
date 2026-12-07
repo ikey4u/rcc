@@ -8,6 +8,8 @@ use std::{
 
 use anyhow::{bail, Context, Result};
 
+use crate::schema::{is_valid_numeric_version, version_le};
+
 /// Environment variables which can make Clang or one of its child tools search
 /// outside the selected RCC view.
 pub const BUILTIN_FORBIDDEN_ENV: &[&str] = &[
@@ -101,6 +103,7 @@ const JOINED_OPTIONS: &[&str] = &[
     "-unwindlib=",
     "--unwindlib=",
     "-mmacosx-version-min=",
+    "-mmacos-version-min=",
     "-miphoneos-version-min=",
     "-mios-simulator-version-min=",
 ];
@@ -134,6 +137,7 @@ const LINKER_OPTIONS_WITH_VALUE: &[&str] = &[
     "--plugin-opt",
     "-plugin-opt",
     "--emulation",
+    "-flavor",
     "-m",
     "-syslibroot",
     "-lto_library",
@@ -154,6 +158,7 @@ const LINKER_JOINED_OPTIONS: &[&str] = &[
     "--plugin-opt=",
     "-plugin-opt=",
     "--emulation=",
+    "-flavor=",
     "-syslibroot=",
     "-lto_library=",
     "-arch=",
@@ -228,8 +233,10 @@ pub fn prepare_invocation_with_forbidden(
     }
 
     let expanded = strip_profile_owned_driver_flags(&expanded);
+    let (expanded, injected_arguments) =
+        reconcile_macos_min_version(&expanded, injected_arguments);
     let expanded =
-        strip_user_flags_that_restate_injected(&expanded, injected_arguments);
+        strip_user_flags_that_restate_injected(&expanded, &injected_arguments);
     // rustc 1.90+ on GNU hosts injects `-B rustlib/.../gcc-ld -fuse-ld=lld`.
     // RCC already binds LLD; drop the rustc self-contained linker prefix.
     let expanded = strip_rustc_self_contained_linker(&expanded);
@@ -240,7 +247,7 @@ pub fn prepare_invocation_with_forbidden(
     )?;
     let mut arguments =
         Vec::with_capacity(injected_arguments.len() + expanded.len());
-    arguments.extend(injected_arguments.iter().map(OsString::from));
+    arguments.extend(injected_arguments.into_iter().map(OsString::from));
     arguments.extend(expanded);
     Ok(PreparedInvocation {
         arguments,
@@ -275,6 +282,71 @@ fn strip_profile_owned_driver_flags(
     stripped
 }
 
+/// Reconcile user `-mmacosx-version-min=<v>` / `-mmacos-version-min=<v>` flags
+/// against the profile's injected macOS deployment target floor.
+///
+/// The profile's `minimum_os` is a floor: requests below it clamp back to the
+/// floor (e.g. cc-rs's default `10.7`), while valid requests above it raise
+/// both the injected `-mmacosx-version-min=` and `--target=<arch>-apple-macosx<ver>`.
+/// Non-macOS profiles (which inject no `-mmacosx-version-min=`) leave user flags
+/// untouched so `validate_user_arguments` rejects them.
+fn reconcile_macos_min_version(
+    user_arguments: &[OsString],
+    injected_arguments: &[String],
+) -> (Vec<OsString>, Vec<String>) {
+    let Some(floor) = injected_arguments
+        .iter()
+        .find_map(|argument| argument.strip_prefix("-mmacosx-version-min="))
+    else {
+        return (user_arguments.to_vec(), injected_arguments.to_vec());
+    };
+
+    let mut stripped = Vec::with_capacity(user_arguments.len());
+    let mut effective_min: Option<String> = None;
+    for argument in user_arguments {
+        let text = argument.to_str().unwrap_or("");
+        if let Some(version) = text
+            .strip_prefix("-mmacosx-version-min=")
+            .or_else(|| text.strip_prefix("-mmacos-version-min="))
+        {
+            if is_valid_numeric_version(version) {
+                effective_min = if version_le(floor, version) {
+                    Some(version.to_owned())
+                } else {
+                    None
+                };
+                continue;
+            }
+        }
+        stripped.push(argument.clone());
+    }
+
+    let rewritten_injected = match effective_min
+        .filter(|version| !version_le(version, floor))
+    {
+        Some(raised) => injected_arguments
+            .iter()
+            .map(|argument| {
+                if argument.strip_prefix("-mmacosx-version-min=") == Some(floor)
+                {
+                    format!("-mmacosx-version-min={raised}")
+                } else if let Some(prefix) =
+                    argument.strip_suffix(floor).filter(|prefix| {
+                        prefix.starts_with("--target=")
+                            && prefix.ends_with("-apple-macosx")
+                    })
+                {
+                    format!("{prefix}{raised}")
+                } else {
+                    argument.clone()
+                }
+            })
+            .collect(),
+        None => injected_arguments.to_vec(),
+    };
+    (stripped, rewritten_injected)
+}
+
 /// cc-rs and OpenSSL restate `--target=` that the profile already injects.
 /// rustc windows-gnullvm restates `--unwindlib=` / `-rtlib=`. Matching
 /// restatements are dropped; a different value remains forbidden.
@@ -298,11 +370,6 @@ fn strip_user_flags_that_restate_injected(
         .iter()
         .filter_map(|argument| rtlib_value(argument))
         .collect();
-    let injected_macos_min: HashSet<String> = injected_arguments
-        .iter()
-        .filter_map(|argument| argument.strip_prefix("-mmacosx-version-min="))
-        .map(normalize_dotted_version)
-        .collect();
     let injected_sysroots: HashSet<String> = injected_arguments
         .iter()
         .filter_map(|argument| sysroot_value(argument))
@@ -311,7 +378,6 @@ fn strip_user_flags_that_restate_injected(
     if injected_targets.is_empty()
         && injected_unwindlib.is_empty()
         && injected_rtlib.is_empty()
-        && injected_macos_min.is_empty()
         && injected_sysroots.is_empty()
     {
         return user_arguments.to_vec();
@@ -352,14 +418,6 @@ fn strip_user_flags_that_restate_injected(
                 index += 1;
                 continue;
             }
-        }
-        if text.strip_prefix("-mmacosx-version-min=").is_some()
-            && !injected_macos_min.is_empty()
-        {
-            // RCC owns the deployment target. cc-rs on x86_64 Darwin often
-            // restates 10.7; that must not override or fail the profile floor.
-            index += 1;
-            continue;
         }
         if let Some(sysroot) = sysroot_value(text) {
             if injected_sysroots.contains(&normalize_sysroot_path(sysroot)) {
@@ -444,25 +502,23 @@ fn darwin_clang_target_family(
         let rest = target.strip_prefix("x86_64-apple-")?;
         ("x86_64", rest)
     };
-    for os in ["macosx", "ios", "tvos", "watchos"] {
-        if rest == os {
-            return Some((arch, os));
+    for (prefix, canonical) in [
+        ("macosx", "macosx"),
+        ("macos", "macosx"),
+        ("ios", "ios"),
+        ("tvos", "tvos"),
+        ("watchos", "watchos"),
+    ] {
+        if rest == prefix {
+            return Some((arch, canonical));
         }
-        if let Some(version) = rest.strip_prefix(os) {
+        if let Some(version) = rest.strip_prefix(prefix) {
             if version.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-                return Some((arch, os));
+                return Some((arch, canonical));
             }
         }
     }
     None
-}
-
-fn normalize_dotted_version(value: &str) -> String {
-    let mut parts = value.split('.').collect::<Vec<_>>();
-    while parts.len() > 1 && parts.last() == Some(&"0") {
-        parts.pop();
-    }
-    parts.join(".")
 }
 
 fn strip_rustc_self_contained_linker(
@@ -1070,13 +1126,8 @@ fn expand_arguments(
                 limits.maximum_bytes
             );
         }
-        let text = std::str::from_utf8(
-            bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(&bytes),
-        )
-        .with_context(|| {
-            format!("response file {} is not UTF-8", canonical.display())
-        })?;
-        let nested = parse_gcc_response_file(text).with_context(|| {
+        let text = decode_response_file_text(&bytes, &canonical)?;
+        let nested = parse_gcc_response_file(&text).with_context(|| {
             format!("failed to parse response file {}", canonical.display())
         })?;
         expand_arguments(
@@ -1091,6 +1142,50 @@ fn expand_arguments(
         active_files.remove(&canonical);
     }
     Ok(())
+}
+
+fn decode_response_file_text(bytes: &[u8], canonical: &Path) -> Result<String> {
+    if let Some(payload) = bytes.strip_prefix(&[0xff, 0xfe]) {
+        return decode_utf16_response_file(payload, canonical, false);
+    }
+    if let Some(payload) = bytes.strip_prefix(&[0xfe, 0xff]) {
+        return decode_utf16_response_file(payload, canonical, true);
+    }
+    let utf8 = bytes.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(bytes);
+    let text = std::str::from_utf8(utf8).with_context(|| {
+        format!("response file {} is not UTF-8", canonical.display())
+    })?;
+    Ok(text.to_owned())
+}
+
+fn decode_utf16_response_file(
+    payload: &[u8],
+    canonical: &Path,
+    big_endian: bool,
+) -> Result<String> {
+    if payload.len() % 2 != 0 {
+        bail!(
+            "UTF-16 response file {} has an odd byte length",
+            canonical.display()
+        );
+    }
+    let units = payload
+        .chunks_exact(2)
+        .map(|chunk| {
+            let pair = [chunk[0], chunk[1]];
+            if big_endian {
+                u16::from_be_bytes(pair)
+            } else {
+                u16::from_le_bytes(pair)
+            }
+        })
+        .collect::<Vec<_>>();
+    String::from_utf16(&units).with_context(|| {
+        format!(
+            "response file {} contains invalid UTF-16",
+            canonical.display()
+        )
+    })
 }
 
 fn reject_forwarded_response_files(arguments: &[OsString]) -> Result<()> {
@@ -1360,7 +1455,9 @@ fn validate_linker_argument(argument: &str) -> Result<()> {
             .iter()
             .any(|prefix| argument.starts_with(prefix))
         || argument.eq_ignore_ascii_case("/machine")
+        || argument.eq_ignore_ascii_case("-machine")
         || strip_ascii_case_prefix(argument, "/machine:").is_some()
+        || strip_ascii_case_prefix(argument, "-machine:").is_some()
         || is_forbidden_msvc_root_option(argument)
     {
         bail!("forbidden hermetic linker option: {argument}");
@@ -2112,5 +2209,106 @@ mod tests {
         let found =
             find_polluting_environment(variables, &["CUSTOM_TOOL_PATH".into()]);
         assert_eq!(found, vec!["CPATH", "CUSTOM_TOOL_PATH"]);
+    }
+
+    #[test]
+    fn raises_macos_min_version_above_profile_floor_only() {
+        let injected = vec![
+            "--target=aarch64-apple-macosx11.0".into(),
+            "-mmacosx-version-min=11.0".into(),
+        ];
+        for flag in ["-mmacos-version-min=13.0", "-mmacosx-version-min=13.0"] {
+            let prepared = prepare_invocation(
+                &os(&["--target=arm64-apple-macos", flag, "-c", "source.c"]),
+                &injected,
+                Path::new("."),
+            )
+            .unwrap();
+            assert_eq!(
+                prepared.arguments,
+                os(&[
+                    "--target=aarch64-apple-macosx13.0",
+                    "-mmacosx-version-min=13.0",
+                    "-c",
+                    "source.c",
+                ])
+            );
+        }
+
+        // Values below the profile floor clamp back to 11.0.
+        let clamped = prepare_invocation(
+            &os(&["-mmacos-version-min=10.7", "-c", "source.c"]),
+            &injected,
+            Path::new("."),
+        )
+        .unwrap();
+        assert_eq!(
+            clamped.arguments,
+            os(&[
+                "--target=aarch64-apple-macosx11.0",
+                "-mmacosx-version-min=11.0",
+                "-c",
+                "source.c",
+            ])
+        );
+
+        // Non-macOS profiles and malformed versions continue to fail closed.
+        assert!(prepare_invocation(
+            &os(&["-mmacos-version-min=13.0", "-c", "source.c"]),
+            &["--target=x86_64-unknown-linux-gnu".into()],
+            Path::new("."),
+        )
+        .is_err());
+        assert!(prepare_invocation(
+            &os(&["-mmacos-version-min=bad", "-c", "source.c"]),
+            &injected,
+            Path::new("."),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn expands_utf16le_and_utf16be_response_files() {
+        let directory = tempdir().unwrap();
+        let text = "/NOLOGO \"path with spaces/foo.o\" /OUT:app.exe\n";
+
+        let mut utf16_le = vec![0xff, 0xfe];
+        for unit in text.encode_utf16() {
+            utf16_le.extend_from_slice(&unit.to_le_bytes());
+        }
+        fs::write(directory.path().join("le.rsp"), utf16_le).unwrap();
+
+        let mut utf16_be = vec![0xfe, 0xff];
+        for unit in text.encode_utf16() {
+            utf16_be.extend_from_slice(&unit.to_be_bytes());
+        }
+        fs::write(directory.path().join("be.rsp"), utf16_be).unwrap();
+
+        let expected =
+            os(&["/NOLOGO", "path with spaces/foo.o", "/OUT:app.exe"]);
+        assert_eq!(
+            expand_response_files(&os(&["@le.rsp"]), directory.path()).unwrap(),
+            expected
+        );
+        assert_eq!(
+            expand_response_files(&os(&["@be.rsp"]), directory.path()).unwrap(),
+            expected
+        );
+    }
+
+    #[test]
+    fn rejects_direct_linker_machine_variants() {
+        for flag in ["/machine:x86", "-machine:arm64", "-machine"] {
+            assert!(
+                validate_direct_linker_arguments(&os(&[flag])).is_err(),
+                "{flag}"
+            );
+        }
+        assert!(
+            validate_direct_linker_arguments(&os(&["-flavor", "gnu"])).is_err()
+        );
+        assert!(
+            validate_direct_linker_arguments(&os(&["-flavor=gnu"])).is_err()
+        );
     }
 }

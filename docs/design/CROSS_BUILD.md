@@ -7,7 +7,7 @@
 > remain the primary path; this is for building all three controllers on one
 > Linux machine.
 
-The controller statically links a **patched** LLVM 22.1.8 (Clang + LLD +
+The controller statically links a **patched** LLVM 23.1.7 (Clang + LLD +
 llvm-ar) engine, so cross-building means cross-compiling that engine from
 source and then cross-linking the Rust controller against it. The entry points
 are [build-macos-arm64-cross.sh](../../scripts/build-macos-arm64-cross.sh) and
@@ -15,16 +15,14 @@ are [build-macos-arm64-cross.sh](../../scripts/build-macos-arm64-cross.sh) and
 
 ## Prerequisites
 
-- A prior **Linux** release build, leaving under `inner/llvm-engine-linux/`:
-  - `LLVM-22.1.8-Linux-X64/` — a full Linux LLVM 22.1.8 (clang, clang++,
-    clang-cl, lld, ld64.lld, lld-link, llvm-ar, llvm-lib, llvm-rc). It is the
-    cross compiler and provides host-runnable `ld64.lld`/`lld-link`.
-  - `llvm-build/bin/` — native `llvm-tblgen`, `clang-tblgen`, and an
-    `llvm-config` built from the same pinned LLVM with the same
-    `LLVM_TARGETS_TO_BUILD` (`AArch64;X86`). A cross build's own `llvm-config`
-    is a target binary that cannot run on the Linux host, so `build.rs` is
-    pointed at this one via `RCC_LLVM_CONFIG`.
-  - `llvm-project-22.1.8.src/` — the RCC-patched LLVM source.
+- A prior **Linux** release build, leaving under `inner/llvm-engine-linux-23/`:
+  - `llvm-build/` — a full Linux LLVM 23.1.7 (clang, clang++,
+    clang-cl, lld, ld64.lld, lld-link, llvm-ar, llvm-lib, llvm-rc, llvm-mt, llvm-strip)
+    alongside native `llvm-tblgen`, `clang-tblgen`, and an `llvm-config` built
+    from the same pinned LLVM with `LLVM_TARGETS_TO_BUILD` (`AArch64;X86`).
+    A cross build's own `llvm-config` is a target binary that cannot run on the
+    Linux host, so `build.rs` is pointed at this one via `RCC_LLVM_CONFIG`.
+  - `llvm-project-23.1.7.src/` — the RCC-patched LLVM 23.1.7 source.
 - The Rust std for the target: `rustup target add aarch64-apple-darwin` /
   `rustup target add x86_64-pc-windows-msvc`.
 - **macOS**: a staged Apple SDK (`scripts/stage-apple-sdk.sh`) at
@@ -85,33 +83,27 @@ cross-build defect:
   macOS/Windows view never unpacks a foreign Linux sysroot and never collides on
   APFS/NTFS. For a Linux glibc profile, put `RCC_CACHE_DIR` on a case-sensitive
   filesystem so both kernel headers can be extracted.
-- **Apple SDK TBD version**: `ld64.lld` (LLVM 22.1.8) cannot parse a much newer
-  Xcode SDK's `.tbd` stubs ("unknown architecture"). Point `RCC_APPLE_SDK_ROOT`
-  (or `$RCC_HOME_DIR/vendor/macos`) at an SDK contemporary with LLVM 22, such as
-  the staged MacOSX11.3 SDK, or prepare the SDK 27 copy described below.
+- **Apple SDK TBD version**: LLVM 23.1.7 natively parses macOS 27 SDK `.tbd`
+  files including `arm64e.x1` targets. For legacy LLVM 22.1.8 builds, see the
+  historical SDK 27 staging note below.
 
-### SDK 27 and LLVM 22
+### SDK 27 note (LLVM 23 native vs legacy LLVM 22)
 
-LLVM 22's TAPI v4 reader rejects the new `arm64e.x1` target in the macOS 27 SDK before linking ordinary ARM64 binaries. For the standard ARM64 profile, stage an SDK copy in a fresh directory. The staging script keeps the ordinary target declarations and fails on a group that would lose all its targets. It preserves SDK headers, framework symlinks and exported symbol lists.
+Starting in RCC 0.4.0 (LLVM 23.1.7), `ld64.lld` natively reads macOS 27 `.tbd`
+stubs without stripping `arm64e.x1`. Using `MacOSX27.0.sdk` (resolved past the
+`MacOSX.sdk` symlink leaf) works directly:
 
 ```sh
 out=$(mktemp -d "$PWD/dist/macos-host.XXXXXXXX")
 sdk="${ZSDK_ROOT:?set ZSDK_ROOT to your zsdk checkout}/macos/27.0/xcode/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.0.sdk"
-python3 scripts/cross/stage-macos-sdk.py "$sdk" "$out/work/MacOSX27.0.sdk"
-export RCC_APPLE_SDK_ROOT="$out/work/MacOSX27.0.sdk"
-export RCC_MACOS_PACK="$PWD/dist/rcc-macos-arm64-cross/llvm-22.1.8-macos-arm64.rccpack"
-export CC_aarch64_apple_darwin="$PWD/inner/llvm-engine-linux/LLVM-22.1.8-Linux-X64/bin/clang"
-export AR_aarch64_apple_darwin="$PWD/inner/llvm-engine-linux/LLVM-22.1.8-Linux-X64/bin/llvm-ar"
+export RCC_APPLE_SDK_ROOT="$sdk"
+export RCC_MACOS_PACK="$PWD/dist/rcc-macos-arm64-cross/llvm-23.1.7-macos-arm64.rccpack"
+export CC_aarch64_apple_darwin="$PWD/inner/llvm-engine-linux-23/llvm-build/bin/clang"
+export AR_aarch64_apple_darwin="$PWD/inner/llvm-engine-linux-23/llvm-build/bin/llvm-ar"
 export CFLAGS_aarch64_apple_darwin="-isysroot $RCC_APPLE_SDK_ROOT -mmacosx-version-min=11.0"
 bash scripts/build-macos-arm64-cross.sh "$out"
 sha256sum "$out/rcc"
 ```
 
-On the target Mac, compare the controller digest with `shasum -a 256` and verify its signature with `codesign --verify`. Prepare the Mac's own SDK with the same helper, then pass that directory to RCC for builds. A separately supplied Apple SDK stays on each host.
-
-```sh
-python3 scripts/cross/stage-macos-sdk.py "$(xcrun --show-sdk-path)" "$PWD/MacOSX27.0.sdk"
-export RCC_APPLE_SDK_ROOT="$PWD/MacOSX27.0.sdk"
-./rcc cc --profile macos-aarch64 -- tests/fixtures/hello.c -o hello-c
-./hello-c
-```
+For older LLVM 22.1.8 toolchains whose TAPI v4 reader rejected `arm64e.x1`, stage
+a copy with `scripts/cross/stage-macos-sdk.py` before passing it to RCC.

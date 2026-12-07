@@ -476,7 +476,8 @@ pub fn file_belongs_to_profile(path: &str, profile_id: &str) -> bool {
     match path.strip_prefix("sysroots/") {
         Some(rest) => {
             let directory = rest.split('/').next();
-            directory == Some(profile_id) || directory == profile_id.strip_prefix("host-")
+            directory == Some(profile_id)
+                || directory == profile_id.strip_prefix("host-")
         }
         None => true,
     }

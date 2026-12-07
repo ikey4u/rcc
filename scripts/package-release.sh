@@ -5,6 +5,8 @@
 # cargo-rcc and rcc are always rebuilt. LLVM objects under inner/ are reused
 # when present; a missing engine falls back to the full host release script.
 # An existing dist/rcc-release/rcc is only a pack source, never the product.
+# RCC_RELEASE_USE_PREBUILT_LLVM=1 uses the prepared inputs in relink-rcc.sh
+# and a populated Cargo cache without fetching the default LLVM archives.
 set -eu
 
 script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -47,10 +49,9 @@ build_full_rcc() (
     trap 'rm -rf "$build_root"' EXIT
     build_output=$build_root/rcc-release
 
-    bootstrap_archive=$archive_cache/LLVM-22.1.8-macOS-ARM64.tar.xz
-    source_archive=$archive_cache/llvm-project-22.1.8.src.tar.xz
+    source_archive=$archive_cache/llvm-project-23.1.7.src.tar.xz
     musl_archive=$archive_cache/musl-1.2.5.tar.gz
-    for archive in "$bootstrap_archive" "$source_archive" "$musl_archive"; do
+    for archive in "$source_archive" "$musl_archive"; do
         if [ ! -f "$archive" ]; then
             echo "pinned archive missing after fetch: $archive" >&2
             exit 66
@@ -68,7 +69,6 @@ build_full_rcc() (
             RCC_GLIBC_DEVEL_RPM=$archive_cache/glibc-devel-2.17-326.el7_9.x86_64.rpm \
             RCC_KERNEL_HEADERS_RPM=$archive_cache/kernel-headers-3.10.0-1160.el7.x86_64.rpm \
             "$script_directory/build-macos-arm64-release.sh" \
-                "$bootstrap_archive" \
                 "$source_archive" \
                 "$musl_archive" \
                 "$build_output"
@@ -76,43 +76,34 @@ build_full_rcc() (
         x86_64-apple-darwin)
             RCC_ARCHIVE_CACHE=$archive_cache \
             "$script_directory/build-macos-x64-release.sh" \
-                "$bootstrap_archive" \
                 "$source_archive" \
                 "$musl_archive" \
                 "$build_output"
             ;;
         x86_64-unknown-linux-gnu|x86_64-unknown-linux-musl)
-            resource_archive=$archive_cache/LLVM-22.1.8-macOS-ARM64.tar.xz
             RCC_ARCHIVE_CACHE=$archive_cache \
             "$script_directory/build-linux-x86_64-release.sh" \
-                "$resource_archive" \
                 "$source_archive" \
                 "$musl_archive" \
                 "$build_output"
             ;;
         aarch64-unknown-linux-gnu|aarch64-unknown-linux-musl)
-            resource_archive=$archive_cache/LLVM-22.1.8-macOS-ARM64.tar.xz
             RCC_ARCHIVE_CACHE=$archive_cache \
             "$script_directory/build-linux-aarch64-release.sh" \
-                "$resource_archive" \
                 "$source_archive" \
                 "$musl_archive" \
                 "$build_output"
             ;;
         x86_64-pc-windows-msvc|x86_64-pc-windows-gnu)
-            resource_archive=$archive_cache/LLVM-22.1.8-macOS-ARM64.tar.xz
             RCC_ARCHIVE_CACHE=$archive_cache \
             "$script_directory/build-windows-x64-release.sh" \
-                "$resource_archive" \
                 "$source_archive" \
                 "$musl_archive" \
                 "$build_output"
             ;;
         aarch64-pc-windows-msvc)
-            resource_archive=$archive_cache/LLVM-22.1.8-macOS-ARM64.tar.xz
             RCC_ARCHIVE_CACHE=$archive_cache \
             "$script_directory/build-windows-arm64-release.sh" \
-                "$resource_archive" \
                 "$source_archive" \
                 "$musl_archive" \
                 "$build_output"
@@ -144,7 +135,7 @@ rebuild_rcc() {
         fi
         return 0
     fi
-    if [ "$relink_status" -ne 69 ]; then
+    if [ "$relink_status" -ne 69 ] || [ "${RCC_RELEASE_USE_PREBUILT_LLVM:-0}" = 1 ]; then
         exit "$relink_status"
     fi
     build_full_rcc
@@ -162,11 +153,16 @@ fi
 os_arch=$(host_label)
 archive=$repository/dist/rcc-${os_arch}-${version}.zip
 
-echo "fetching pinned LLVM, musl, and glibc archives into $archive_cache"
-RCC_ARCHIVE_CACHE=$archive_cache "$script_directory/fetch-pinned-archives.sh"
-
-echo "fetching locked Cargo dependencies"
-cargo fetch --locked --manifest-path "$repository/Cargo.toml"
+if [ "${RCC_RELEASE_USE_PREBUILT_LLVM:-0}" = 1 ]; then
+    : "${RCC_EMBED_PACK:?Set RCC_EMBED_PACK for a prebuilt LLVM release}"
+elif [ "${RCC_OFFLINE:-0}" = 1 ]; then
+    echo "RCC_OFFLINE=1; reusing cached archives in $archive_cache and offline Cargo cache"
+else
+    echo "fetching pinned LLVM, musl, and glibc archives into $archive_cache"
+    RCC_ARCHIVE_CACHE=$archive_cache "$script_directory/fetch-pinned-archives.sh"
+    echo "fetching locked Cargo dependencies"
+    cargo fetch --locked --manifest-path "$repository/Cargo.toml"
+fi
 
 echo "building cargo-rcc"
 cargo build \

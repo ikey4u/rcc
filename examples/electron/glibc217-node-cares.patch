@@ -1,0 +1,44 @@
+diff --git a/deps/cares/src/lib/util/ares_rand.c b/deps/cares/src/lib/util/ares_rand.c
+index 367dfa21..63734d08 100644
+--- a/deps/cares/src/lib/util/ares_rand.c
++++ b/deps/cares/src/lib/util/ares_rand.c
+@@ -33,10 +33,29 @@
+ #  include <AvailabilityMacros.h>
+ #endif
+ 
+-#ifdef HAVE_SYS_RANDOM_H
++#if defined(__linux__) && defined(HAVE_GETRANDOM) && \
++    !__has_include(<sys/random.h>)
++#  include <sys/syscall.h>
++#  define CARES_USE_GETRANDOM_SYSCALL
++#elif defined(HAVE_SYS_RANDOM_H)
+ #  include <sys/random.h>
+ #endif
+ 
++#ifdef HAVE_GETRANDOM
++static ssize_t ares_getrandom(void *buffer, size_t length)
++{
++#  if !defined(CARES_USE_GETRANDOM_SYSCALL)
++  return getrandom(buffer, length, 0);
++#  elif defined(SYS_getrandom)
++  /* glibc before 2.25 has no getrandom wrapper. */
++  return syscall(SYS_getrandom, buffer, length, 0);
++#  else
++  errno = ENOSYS;
++  return -1;
++#  endif
++}
++#endif
++
+ 
+ typedef enum {
+   ARES_RAND_OS   = 1 << 0, /* OS-provided such as RtlGenRandom or arc4random */
+@@ -307,7 +326,7 @@ static void ares_rand_bytes_fetch(ares_rand_state *state, unsigned char *buf,
+           /* getrandom() on Linux always succeeds and is never
+            * interrupted by a signal when requesting <= 256 bytes.
+            */
+-          ssize_t rv = getrandom(buf + bytes_read, n > 256 ? 256 : n, 0);
++          ssize_t rv = ares_getrandom(buf + bytes_read, n > 256 ? 256 : n);
+           if (rv <= 0) {
+             /* We need to fall back to another backend */
+             if (errno == ENOSYS) {

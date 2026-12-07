@@ -1196,7 +1196,7 @@ mod tests {
             root: root.clone(),
             tools,
             sysroot: join_path(&root, "sysroot"),
-            resource_dir: join_path(&root, "lib/clang/22"),
+            resource_dir: join_path(&root, "lib/clang/23"),
             injected_args,
             forbidden_env: ["CPATH".into(), "LIBRARY_PATH".into()]
                 .into_iter()

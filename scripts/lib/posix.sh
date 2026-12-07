@@ -170,7 +170,21 @@ extract_rpm_archive() {
         (cd "$destination" && rpm2cpio "$archive" | cpio -idm --quiet)
         return 0
     fi
-    echo "unable to extract RPM $archive; need Windows tar.exe, libarchive tar, or rpm2cpio+cpio" >&2
+    rpm_extractor=
+    for candidate in \
+        "${script_directory:-}/lib/extract-rpm.py" \
+        "${repository:-}/scripts/lib/extract-rpm.py"
+    do
+        if [ -f "$candidate" ]; then
+            rpm_extractor=$candidate
+            break
+        fi
+    done
+    if [ -n "$rpm_extractor" ]; then
+        "$(python_executable)" "$rpm_extractor" "$archive" "$destination"
+        return 0
+    fi
+    echo "unable to extract RPM $archive; need Windows tar.exe, libarchive tar, rpm2cpio+cpio, or extract-rpm.py" >&2
     exit 69
 }
 

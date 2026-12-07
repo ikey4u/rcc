@@ -4,7 +4,7 @@
 # and lld-link read them like cl.exe / link.exe). See docs/design/CROSS_BUILD.md.
 #
 # Environment:
-#   RCC_LINUX_LLVM   a Linux LLVM 22.1.8 prefix (clang-cl/lld-link/llvm-lib/llvm-rc)
+#   RCC_LINUX_LLVM   a Linux LLVM 23.1.7 prefix (clang-cl/lld-link/llvm-lib/llvm-rc)
 #   INCLUDE, LIB     MSVC + Windows SDK header/library search paths
 set(CMAKE_SYSTEM_NAME Windows)
 set(CMAKE_SYSTEM_PROCESSOR AMD64)

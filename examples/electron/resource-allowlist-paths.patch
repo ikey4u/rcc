@@ -1,0 +1,17 @@
+diff --git a/tools/resources/generate_resource_allowlist.py b/tools/resources/generate_resource_allowlist.py
+index d10a0ec242..a5ee6f5bbe 100755
+--- a/tools/resources/generate_resource_allowlist.py
++++ b/tools/resources/generate_resource_allowlist.py
+@@ -125,7 +125,11 @@ def GetResourceAllowlistFileList(file_list_path):
+   resource_ids = set()
+   for p in expanded_paths:
+     ExtractAllowlistFromFile(p, resource_ids)
+-  return resource_ids, set(paths) | set(expanded_paths)
++  # An overridden Clang installation can contribute absolute runtime paths.
++  # Ninja depfiles use paths relative to the action's working directory.
++  dependencies = {os.path.relpath(p) if os.path.isabs(p) else p
++                  for p in set(paths) | set(expanded_paths)}
++  return resource_ids, dependencies
+ 
+ 
+ def WriteResourceAllowlist(args):

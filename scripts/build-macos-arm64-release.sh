@@ -5,31 +5,22 @@ musl_archive=${RCC_MUSL_SOURCE_ARCHIVE:-}
 
 case "$#" in
     4)
-        bootstrap_archive=$1
+        echo "warning: ignoring obsolete first bootstrap-archive argument $1" >&2
         source_archive=$2
         musl_archive=$3
         output=$4
         ;;
     3)
-        bootstrap_archive=$1
-        source_archive=$2
+        source_archive=$1
+        musl_archive=$2
         output=$3
         ;;
     2)
-        bootstrap_archive=$1
-        source_archive=${RCC_LLVM_SOURCE_ARCHIVE:-}
+        source_archive=$1
         output=$2
-        if [ -z "$source_archive" ]; then
-            echo "the LLVM source archive is required for static integration" >&2
-            echo "usage: $0 <LLVM binary archive> <LLVM source archive> <musl archive> <new-output-dir>" >&2
-            echo "legacy two-argument form: set RCC_LLVM_SOURCE_ARCHIVE" >&2
-            echo "musl archive may also be passed via RCC_MUSL_SOURCE_ARCHIVE" >&2
-            exit 64
-        fi
         ;;
     *)
-        echo "usage: $0 <LLVM binary archive> <LLVM source archive> <musl archive> <new-output-dir>" >&2
-        echo "legacy three-argument form: set RCC_MUSL_SOURCE_ARCHIVE" >&2
+        echo "usage: $0 <llvm-project-23.1.7.src.tar.xz> <musl archive> <new-output-dir>" >&2
         exit 64
         ;;
 esac
@@ -37,16 +28,14 @@ esac
 if [ -z "$musl_archive" ]; then
     echo "the musl 1.2.5 source archive is required for linux-x86_64-musl-static" >&2
     echo "download: https://musl.libc.org/releases/musl-1.2.5.tar.gz" >&2
-    echo "pass it as the third argument or set RCC_MUSL_SOURCE_ARCHIVE" >&2
+    echo "pass it as the second argument or set RCC_MUSL_SOURCE_ARCHIVE" >&2
     exit 64
 fi
 
-bootstrap_expected_sha256=f260f4f7c0d430828a81ae8a3826a1d63fc0963ec2459489308cc23b1f7eab4f
-source_expected_sha256=922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888
-bootstrap_root=LLVM-22.1.8-macOS-ARM64
-source_root=llvm-project-22.1.8.src
+source_expected_sha256=dad1251bcc0b96000c6dc68097b571b7de9794cb77c30c0adbd35d297de6923c
+source_root=llvm-project-23.1.7.src
 
-for archive in "$bootstrap_archive" "$source_archive" "$musl_archive"; do
+for archive in "$source_archive" "$musl_archive"; do
     if [ ! -f "$archive" ]; then
         echo "archive is not a regular file: $archive" >&2
         exit 66
@@ -57,11 +46,6 @@ if [ -e "$output" ]; then
     exit 73
 fi
 
-bootstrap_actual_sha256=$(shasum -a 256 "$bootstrap_archive" | awk '{print $1}')
-if [ "$bootstrap_actual_sha256" != "$bootstrap_expected_sha256" ]; then
-    echo "LLVM bootstrap archive digest mismatch: expected $bootstrap_expected_sha256, got $bootstrap_actual_sha256" >&2
-    exit 65
-fi
 source_actual_sha256=$(shasum -a 256 "$source_archive" | awk '{print $1}')
 if [ "$source_actual_sha256" != "$source_expected_sha256" ]; then
     echo "LLVM source archive digest mismatch: expected $source_expected_sha256, got $source_actual_sha256" >&2
@@ -75,16 +59,16 @@ macos_host=${RCC_MACOS_HOST:-aarch64-apple-darwin}
 macos_cargo_target=
 macos_cmake_arch=
 macos_linker_env=CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER
-macos_pack_id=llvm-22.1.8-macos-arm64-static
-macos_pack_file=llvm-22.1.8-macos-arm64.rccpack
-macos_engine_dir=llvm-engine
+macos_pack_id=llvm-23.1.7-macos-arm64-static
+macos_pack_file=llvm-23.1.7-macos-arm64.rccpack
+macos_engine_dir=llvm-engine-23
 macos_host_profile=host-macos-aarch64
 case "$macos_host" in
     aarch64-apple-darwin) ;;
     x86_64-apple-darwin)
-        macos_pack_id=llvm-22.1.8-macos-x64-static
-        macos_pack_file=llvm-22.1.8-macos-x64.rccpack
-        macos_engine_dir=llvm-engine-macos-x64
+        macos_pack_id=llvm-23.1.7-macos-x64-static
+        macos_pack_file=llvm-23.1.7-macos-x64.rccpack
+        macos_engine_dir=llvm-engine-macos-x64-23
         macos_linker_env=CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER
         macos_host_profile=host-macos-x86_64
         if [ "$(uname -m)" != x86_64 ]; then
@@ -129,30 +113,16 @@ temporary=${RCC_LLVM_WORK_DIR:-$repository/inner/$macos_engine_dir}
 mkdir -p "$temporary"
 temporary=$(CDPATH= cd -- "$temporary" && pwd)
 
-if [ ! -x "$temporary/$bootstrap_root/bin/clang++" ]; then
-    echo "extracting pinned LLVM bootstrap archive"
-    tar -xf "$bootstrap_archive" -C "$temporary"
-fi
 if [ ! -d "$temporary/$source_root/llvm" ]; then
     echo "extracting pinned LLVM source archive"
     tar -xf "$source_archive" -C "$temporary"
 fi
 
-bootstrap_prefix=$temporary/$bootstrap_root
+bootstrap_prefix=${RCC_LLVM_BOOTSTRAP_PREFIX:-}
 source_directory=$temporary/$source_root
 llvm_build_directory=$temporary/llvm-build
-if [ -x "$bootstrap_prefix/bin/clang++" ] \
-    && ! "$bootstrap_prefix/bin/clang++" --version >/dev/null 2>&1
-then
-    if [ "$macos_host" = x86_64-apple-darwin ] && command -v xcrun >/dev/null 2>&1; then
-        echo "ARM64 LLVM bootstrap cannot run on this host; using Xcode clang"
-        bootstrap_prefix=
-    else
-        echo "bootstrap clang++ at $temporary/$bootstrap_root/bin/clang++ cannot execute" >&2
-        exit 65
-    fi
-elif [ ! -x "$bootstrap_prefix/bin/clang++" ]; then
-    echo "bootstrap clang++ is missing from $temporary/$bootstrap_root" >&2
+if [ -n "$bootstrap_prefix" ] && { [ ! -x "$bootstrap_prefix/bin/clang++" ] || ! "$bootstrap_prefix/bin/clang++" --version >/dev/null 2>&1; }; then
+    echo "configured RCC_LLVM_BOOTSTRAP_PREFIX clang++ cannot execute: $bootstrap_prefix" >&2
     exit 65
 fi
 if [ ! -d "$source_directory/llvm" ] || [ ! -d "$source_directory/clang" ] || [ ! -d "$source_directory/lld" ]; then
@@ -224,7 +194,7 @@ if [ -z "$identity_targets" ] || [ -z "$identity_build_type" ] || [ -z "$identit
     exit 64
 fi
 engine_patch_identity=$(printf '%.12s' "$engine_patch_sha256")
-engine_build_id=llvm-22.1.8-$identity_targets-macho-$identity_build_type-$identity_lto-ca7933e47d3a-patch-$engine_patch_identity
+engine_build_id=llvm-23.1.7-$identity_targets-macho-$identity_build_type-$identity_lto-patch-$engine_patch_identity
 if [ "$deployment_target" != 11.0 ]; then
     identity_deployment_target=$(normalize_identity_component "$deployment_target")
     if [ -z "$identity_deployment_target" ]; then
@@ -326,7 +296,11 @@ cargo build \
 
 stage=$output/stage
 pack=$output/$macos_pack_file
-"$script_directory/stage-llvm-macos-arm64.sh" "$bootstrap_archive" "$stage"
+export RCC_LLVM_BUILD_DIR="$llvm_build_directory"
+export RCC_LLVM_SOURCE_DIR="$source_directory"
+export RCC_LLVM_BOOTSTRAP_PREFIX="$bootstrap_prefix"
+export RCC_ARCHIVE_CACHE="$archive_cache"
+"$script_directory/stage-llvm-resources.sh" "$llvm_build_directory" "$source_directory" "$stage"
 stage_tools=${bootstrap_prefix:-$llvm_build_directory}
 "$script_directory/stage-darwin-compiler-rt.sh" \
     "$stage" \
@@ -400,7 +374,7 @@ set -- \
     "$stage" \
     "$pack" \
     --pack-id "$macos_pack_id" \
-    --revision ca7933e47d3a3451d81e72ac174dcb5aa28b59d1 \
+    --revision llvmorg-23.1.7 \
     --host "$macos_host" \
     --profile macos-aarch64 \
     --profile "$macos_host_profile" \
@@ -454,7 +428,7 @@ if [ "$windows_gnu_in_payload" -eq 1 ]; then
     set -- "$@" --profile windows-x86_64-gnu
 fi
 set -- "$@" --profile windows-x86_64-msvc --profile windows-aarch64-msvc
-if [ -f "$stage/lib/clang/22/lib/darwin/.rcc-osx-x86_64" ]; then
+if [ -f "$stage/lib/clang/23/lib/darwin/.rcc-osx-x86_64" ]; then
     set -- "$@" --profile macos-x86_64
     if [ "$macos_host_profile" != host-macos-x86_64 ]; then
         set -- "$@" --profile host-macos-x86_64

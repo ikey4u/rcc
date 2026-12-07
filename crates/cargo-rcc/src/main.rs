@@ -16,8 +16,9 @@ use std::{
 use anyhow::{bail, Context, Result};
 use clap::Parser;
 use rcc_core::{
-    EnvironmentManifest, ENVIRONMENT_SCHEMA_VERSION, NATIVE_RCC_OWNED,
-    RUSTC_LINUX_GNU_V0, RUSTC_LINUX_MUSL_V0, RUSTC_MACOS_V0, RUSTC_WINDOWS_V0,
+    DriverKind, EnvironmentContext, EnvironmentManifest, ToolKind,
+    ENVIRONMENT_SCHEMA_VERSION, NATIVE_RCC_OWNED, RUSTC_LINUX_GNU_V0,
+    RUSTC_LINUX_MUSL_V0, RUSTC_MACOS_V0, RUSTC_WINDOWS_V0,
 };
 
 const LINUX_X64_MUSL: &str = "x86_64-unknown-linux-musl";
@@ -763,29 +764,27 @@ fn apply_rcc_environment(
 
     let cc = manifest
         .target
-        .tool(rcc_core::ToolKind::Cc)
+        .tool(ToolKind::Cc)
         .map(|tool| tool.path.as_str())
         .context("RCC environment is missing a C compiler")?;
     if let Some(host) = &manifest.host {
-        let host_cc = host
-            .tool(rcc_core::ToolKind::Cc)
-            .map(|tool| tool.path.as_str())
-            .context("RCC environment is missing a host C compiler")?;
+        let host_linker = cargo_linker_for_context(host, "host")?;
         let host_linker_key = format!(
             "CARGO_TARGET_{}_LINKER",
             host.target_triple.replace('-', "_").to_ascii_uppercase()
         );
-        // rustc invokes a compiler driver for host build scripts, not LLD
-        // directly. The environment manifest's linker alias is raw LLD.
-        cargo.env(host_linker_key, host_cc);
+        // rustc invokes the compiler driver for Unix/Darwin/MinGW targets and
+        // lld-link directly for MSVC targets.
+        cargo.env(host_linker_key, host_linker);
     }
 
+    let target_linker = cargo_linker_for_context(&manifest.target, "target")?;
     for plan in plans {
         let linker_key = format!(
             "CARGO_TARGET_{}_LINKER",
             plan.rust_target.replace('-', "_").to_ascii_uppercase()
         );
-        cargo.env(&linker_key, cc);
+        cargo.env(&linker_key, target_linker);
 
         let unwind_dir =
             isolate_rustc_unwind(&plan.rust_target, cache_dir, compiler)?;
@@ -837,6 +836,27 @@ fn apply_rcc_environment(
         prepend_dir_to_path(cargo, cross_bin);
     }
     Ok(())
+}
+
+fn cargo_linker_for_context<'a>(
+    context: &'a EnvironmentContext,
+    role_label: &str,
+) -> Result<&'a str> {
+    let uses_msvc_linker =
+        context.tool(ToolKind::Cc).and_then(|tool| tool.driver_kind)
+            == Some(DriverKind::ClangCl)
+            || context.target_triple.ends_with("-windows-msvc");
+    let (kind, tool_label) = if uses_msvc_linker {
+        (ToolKind::Linker, "MSVC linker")
+    } else {
+        (ToolKind::Cc, "C compiler")
+    };
+    context
+        .tool(kind)
+        .map(|tool| tool.path.as_str())
+        .with_context(|| {
+            format!("RCC environment is missing a {role_label} {tool_label}")
+        })
 }
 
 /// Rust's `libc` crate describes the musl 1.1 ABI unless told otherwise; the
@@ -1384,5 +1404,80 @@ mod tests {
             ))]),
             Some(LINUX_X64_MUSL.into())
         );
+    }
+
+    #[test]
+    fn selects_lld_link_only_for_msvc_targets() {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        use rcc_core::{
+            registry, schema::launcher_name, EnvironmentRole, EnvironmentTool,
+        };
+
+        let make_context = |profile_id: &str| {
+            let profile = registry::find_profile(profile_id).unwrap();
+            let root = "/view".to_string();
+            let mut tools = BTreeMap::new();
+            for kind in [ToolKind::Cc, ToolKind::Linker] {
+                let path = format!(
+                    "{root}/launchers/{}",
+                    launcher_name(profile, kind)
+                );
+                tools.insert(
+                    kind,
+                    EnvironmentTool {
+                        path: path.clone(),
+                        implementation_path: path,
+                        implementation_sha256: "0".repeat(64),
+                        driver_kind: match kind {
+                            ToolKind::Cc => Some(profile.driver_kind),
+                            ToolKind::Linker => Some(DriverKind::LldLink),
+                            _ => None,
+                        },
+                        injected_args: Vec::new(),
+                    },
+                );
+            }
+            EnvironmentContext {
+                role: EnvironmentRole::Target,
+                toolchain_identity: "0".repeat(64),
+                profile_id: profile.profile_id.clone(),
+                runtime_contract_id: NATIVE_RCC_OWNED.into(),
+                target_triple: profile.target_triple.clone(),
+                clang_target: profile.clang_target.clone(),
+                arch: profile.arch.clone(),
+                os: profile.os.clone(),
+                minimum_os: profile.minimum_os.clone(),
+                root,
+                sysroot: "/view/sysroot".into(),
+                resource_dir: "/view/lib/clang/23".into(),
+                tools,
+                pkg_config_libdirs: Vec::new(),
+                forbidden_env: BTreeSet::new(),
+            }
+        };
+
+        let msvc = make_context(WINDOWS_X64_MSVC_PROFILE);
+        assert!(
+            cargo_linker_for_context(&msvc, "target")
+                .unwrap()
+                .ends_with("lld-link")
+                || cargo_linker_for_context(&msvc, "target")
+                    .unwrap()
+                    .ends_with("lld-link.exe")
+        );
+
+        for profile_id in [
+            WINDOWS_X64_GNU_PROFILE,
+            LINUX_X64_GNU_PROFILE,
+            MACOS_AARCH64_PROFILE,
+        ] {
+            let ctx = make_context(profile_id);
+            let selected = cargo_linker_for_context(&ctx, "target").unwrap();
+            assert!(
+                selected.ends_with("/cc") || selected.ends_with("/cc.exe"),
+                "{profile_id}: {selected}"
+            );
+        }
     }
 }

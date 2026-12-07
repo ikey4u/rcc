@@ -1,0 +1,33 @@
+diff --git a/third_party/wayland/BUILD.gn b/third_party/wayland/BUILD.gn
+--- a/third_party/wayland/BUILD.gn
++++ b/third_party/wayland/BUILD.gn
+@@ -282,6 +282,9 @@
+ }
+ 
+ config("wayland_scanner_config") {
++  if (is_linux) {
++    defines = [ "HAVE_STRNDUP" ]
++  }
+   cflags = [
+     "-Wno-int-conversion",
+     "-Wno-implicit-function-declaration",
+diff --git a/third_party/wayland/include/config.h b/third_party/wayland/include/config.h
+--- a/third_party/wayland/include/config.h
++++ b/third_party/wayland/include/config.h
+@@ -5,10 +5,16 @@
+ 
+ #pragma once
+ 
++#if defined(__linux__)
++#include <features.h>
++#endif
++
+ #define HAVE_ACCEPT4
+ 
+ #define HAVE_BROKEN_MSG_CMSG_CLOEXEC 0
+ 
++#if !defined(__GLIBC__) || __GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 27)
+ #define HAVE_MEMFD_CREATE
++#endif
+ 
+ #define HAVE_MKOSTEMP

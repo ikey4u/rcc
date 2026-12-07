@@ -5,12 +5,13 @@
 # The embedded pack is RCC_EMBED_PACK, or the pack already inside
 # dist/rcc-release/rcc. Exit 69 if the engine or pack is missing so the caller
 # can fall back to a full release build.
+# RCC_RELEASE_USE_PREBUILT_LLVM=1 selects explicit engine and linker inputs.
 set -eu
 
 script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repository=$(CDPATH= cd -- "$script_directory/.." && pwd)
 rcc_release_dir=$repository/dist/rcc-release
-source_sha256=922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888
+source_sha256=dad1251bcc0b96000c6dc68097b571b7de9794cb77c30c0adbd35d297de6923c
 engine_patch=$script_directory/patches/clang-integrated-cc1-multijob.patch
 
 if [ ! -f "$engine_patch" ]; then
@@ -23,54 +24,67 @@ engine_patch_identity=$(printf '%.12s' "$engine_patch_sha256")
 host=$(rustc -vV | awk '/^host:/{print $2}')
 case "$host" in
     aarch64-apple-darwin)
-        llvm_engine=${RCC_LLVM_WORK_DIR:-$repository/inner/llvm-engine}
-        bootstrap_prefix=$llvm_engine/LLVM-22.1.8-macOS-ARM64
-        source_directory=$llvm_engine/llvm-project-22.1.8.src
+        llvm_engine=${RCC_LLVM_WORK_DIR:-$repository/inner/llvm-engine-23}
+        source_directory=$llvm_engine/llvm-project-23.1.7.src
         llvm_build_directory=$llvm_engine/llvm-build
-        engine_build_id=llvm-22.1.8-aarch64-x86-macho-minsizerel-nolto-ca7933e47d3a-patch-$engine_patch_identity
+        bootstrap_prefix=$llvm_build_directory
+        engine_build_id=llvm-23.1.7-aarch64-x86-macho-minsizerel-nolto-patch-$engine_patch_identity
         linker=$bootstrap_prefix/bin/clang++
+        if [ "${RCC_RELEASE_USE_PREBUILT_LLVM:-0}" != 1 ] &&
+            { [ ! -x "$linker" ] || ! "$linker" --version >/dev/null 2>&1; }
+        then
+            linker=$(xcrun -f clang++)
+        fi
         linker_env=CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER
         rcc_name=rcc
         ;;
     x86_64-apple-darwin)
-        llvm_engine=${RCC_LLVM_WORK_DIR:-$repository/inner/llvm-engine-macos-x64}
-        bootstrap_prefix=$llvm_engine/LLVM-22.1.8-macOS-ARM64
-        source_directory=$llvm_engine/llvm-project-22.1.8.src
+        llvm_engine=${RCC_LLVM_WORK_DIR:-$repository/inner/llvm-engine-macos-x64-23}
+        source_directory=$llvm_engine/llvm-project-23.1.7.src
         llvm_build_directory=$llvm_engine/llvm-build
-        engine_build_id=llvm-22.1.8-aarch64-x86-macho-minsizerel-nolto-ca7933e47d3a-patch-$engine_patch_identity
+        bootstrap_prefix=$llvm_build_directory
+        engine_build_id=llvm-23.1.7-aarch64-x86-macho-minsizerel-nolto-patch-$engine_patch_identity
         linker=$bootstrap_prefix/bin/clang++
-        if [ ! -x "$linker" ] || ! "$linker" --version >/dev/null 2>&1; then
+        if [ "${RCC_RELEASE_USE_PREBUILT_LLVM:-0}" != 1 ] &&
+            { [ ! -x "$linker" ] || ! "$linker" --version >/dev/null 2>&1; }
+        then
             linker=$(xcrun -f clang++)
         fi
         linker_env=CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER
         rcc_name=rcc
         ;;
     x86_64-unknown-linux-gnu|x86_64-unknown-linux-musl)
-        llvm_engine=${RCC_LLVM_WORK_DIR:-$repository/inner/llvm-engine-linux}
-        bootstrap_prefix=$llvm_engine/LLVM-22.1.8-Linux-X64
-        source_directory=$llvm_engine/llvm-project-22.1.8.src
+        llvm_engine=${RCC_LLVM_WORK_DIR:-$repository/inner/llvm-engine-linux-23}
+        bootstrap_prefix=$llvm_engine/LLVM-23.1.7-Linux-X64
+        source_directory=$llvm_engine/llvm-project-23.1.7.src
         llvm_build_directory=$llvm_engine/llvm-build
-        engine_build_id=llvm-22.1.8-aarch64-x86-elf-minsizerel-nolto-ca7933e47d3a-patch-$engine_patch_identity
+        if [ ! -x "$bootstrap_prefix/bin/clang++" ] && [ -x "$llvm_build_directory/bin/clang++" ]; then
+            bootstrap_prefix=$llvm_build_directory
+        fi
+        engine_build_id=llvm-23.1.7-aarch64-x86-elf-minsizerel-nolto-patch-$engine_patch_identity
         linker=$bootstrap_prefix/bin/clang++
         linker_env=CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER
         rcc_name=rcc
         ;;
     aarch64-unknown-linux-gnu|aarch64-unknown-linux-musl)
-        llvm_engine=${RCC_LLVM_WORK_DIR:-$repository/inner/llvm-engine-linux-arm64}
-        bootstrap_prefix=$llvm_engine/LLVM-22.1.8-Linux-ARM64
-        source_directory=$llvm_engine/llvm-project-22.1.8.src
+        llvm_engine=${RCC_LLVM_WORK_DIR:-$repository/inner/llvm-engine-linux-arm64-23}
+        bootstrap_prefix=$llvm_engine/LLVM-23.1.7-Linux-ARM64
+        source_directory=$llvm_engine/llvm-project-23.1.7.src
         llvm_build_directory=$llvm_engine/llvm-build
-        engine_build_id=llvm-22.1.8-aarch64-x86-elf-minsizerel-nolto-ca7933e47d3a-patch-$engine_patch_identity
+        if [ ! -x "$bootstrap_prefix/bin/clang++" ] && [ -x "$llvm_build_directory/bin/clang++" ]; then
+            bootstrap_prefix=$llvm_build_directory
+        fi
+        engine_build_id=llvm-23.1.7-aarch64-x86-elf-minsizerel-nolto-patch-$engine_patch_identity
         linker=$bootstrap_prefix/bin/clang++
         linker_env=CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER
         rcc_name=rcc
         ;;
     x86_64-pc-windows-msvc|x86_64-pc-windows-gnu)
-        llvm_engine=${RCC_LLVM_WORK_DIR:-$repository/inner/llvm-engine-windows}
-        bootstrap_prefix=$llvm_engine/clang+llvm-22.1.8-x86_64-pc-windows-msvc
-        source_directory=$llvm_engine/llvm-project-22.1.8.src
+        llvm_engine=${RCC_LLVM_WORK_DIR:-$repository/inner/llvm-engine-windows-23}
+        bootstrap_prefix=$llvm_engine/clang+llvm-23.1.7-x86_64-pc-windows-msvc
+        source_directory=$llvm_engine/llvm-project-23.1.7.src
         llvm_build_directory=$llvm_engine/llvm-build
-        engine_build_id=llvm-22.1.8-aarch64-x86-coff-minsizerel-nolto-ca7933e47d3a-patch-$engine_patch_identity
+        engine_build_id=llvm-23.1.7-aarch64-x86-coff-minsizerel-nolto-patch-$engine_patch_identity
         linker=$llvm_build_directory/bin/lld-link.exe
         if [ ! -x "$linker" ]; then
             linker=$bootstrap_prefix/bin/lld-link.exe
@@ -79,11 +93,11 @@ case "$host" in
         rcc_name=rcc.exe
         ;;
     aarch64-pc-windows-msvc)
-        llvm_engine=${RCC_LLVM_WORK_DIR:-$repository/inner/llvm-engine-windows-arm64}
-        bootstrap_prefix=$llvm_engine/clang+llvm-22.1.8-aarch64-pc-windows-msvc
-        source_directory=$llvm_engine/llvm-project-22.1.8.src
+        llvm_engine=${RCC_LLVM_WORK_DIR:-$repository/inner/llvm-engine-windows-arm64-23}
+        bootstrap_prefix=$llvm_engine/clang+llvm-23.1.7-aarch64-pc-windows-msvc
+        source_directory=$llvm_engine/llvm-project-23.1.7.src
         llvm_build_directory=$llvm_engine/llvm-build
-        engine_build_id=llvm-22.1.8-aarch64-x86-coff-minsizerel-nolto-ca7933e47d3a-patch-$engine_patch_identity
+        engine_build_id=llvm-23.1.7-aarch64-x86-coff-minsizerel-nolto-patch-$engine_patch_identity
         linker=$llvm_build_directory/bin/lld-link.exe
         if [ ! -x "$linker" ]; then
             linker=$bootstrap_prefix/bin/lld-link.exe
@@ -96,6 +110,15 @@ case "$host" in
         exit 69
         ;;
 esac
+
+if [ "${RCC_RELEASE_USE_PREBUILT_LLVM:-0}" = 1 ]; then
+    llvm_build_directory=${RCC_LLVM_BUILD_DIR:?Set the prepared LLVM build directory}
+    source_directory=${RCC_LLVM_SOURCE_DIR:?Set the matching LLVM source directory}
+    bootstrap_prefix=${RCC_LLVM_BOOTSTRAP_PREFIX:?Set the host bootstrap prefix}
+    source_sha256=${RCC_LLVM_SOURCE_SHA256:?Set the LLVM source archive SHA-256}
+    engine_build_id=${RCC_ENGINE_BUILD_ID:?Set the prepared engine build ID}
+    linker=${RCC_RELEASE_LINKER:?Set the controller host linker}
+fi
 
 if [ ! -x "$bootstrap_prefix/bin/clang++" ] \
     && [ ! -x "$bootstrap_prefix/bin/clang++.exe" ]

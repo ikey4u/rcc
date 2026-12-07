@@ -18,6 +18,7 @@ use rcc_core::{
         validate_direct_linker_arguments, validate_forbidden_path_arguments,
         validate_manifest_forbidden_arguments, DriverQuery, PreparedInvocation,
     },
+    schema::{is_valid_numeric_version, version_le, LinkerFlavor},
     ToolKind, ViewManifest,
 };
 
@@ -66,7 +67,11 @@ fn execute_bound_launcher(
         && expanded.as_slice() == [OsString::from("-Wl,--version")]
     {
         let linker = bound_launcher_path(&manifest, ToolKind::Linker);
-        return engine::run(ToolKind::Linker, linker.as_os_str(), &[OsString::from("--version")]);
+        return engine::run(
+            ToolKind::Linker,
+            linker.as_os_str(),
+            &[OsString::from("--version")],
+        );
     }
     if let Some(query) = parse_driver_query(&expanded)? {
         return handle_query(query, &manifest, &root, launcher_path, tool_kind);
@@ -230,7 +235,11 @@ fn validate_bound_entry(
         bail!("bound launcher is not a regular file: {}", actual.display());
     }
     let actual_digest = file_sha256(&actual)?;
-    let declared_digest = file_sha256(&declared)?;
+    let declared_digest = if actual == declared {
+        actual_digest.clone()
+    } else {
+        file_sha256(&declared)?
+    };
     if !actual_digest.eq_ignore_ascii_case(&tool.sha256)
         || !actual_digest.eq_ignore_ascii_case(&manifest.controller_sha256)
         || !declared_digest.eq_ignore_ascii_case(&manifest.controller_sha256)
@@ -306,21 +315,35 @@ fn prepare_bound_linker_invocation(
     )?;
 
     let sanitized = validate_and_sanitize_linker_binding(manifest, arguments)?;
-    let mut output = manifest
-        .injected_args
-        .get(&ToolKind::Linker)
-        .cloned()
-        .unwrap_or_default()
-        .into_iter()
-        .map(OsString::from)
-        .collect::<Vec<_>>();
-    output.extend(
-        manifest
-            .runtime_contract
-            .injected_link_args
-            .iter()
-            .map(OsString::from),
-    );
+    let is_msvc_lib_mode = manifest.profile.linker_flavor
+        == LinkerFlavor::CoffMsvc
+        && sanitized
+            .first()
+            .and_then(|argument| argument.to_str())
+            .is_some_and(|argument| {
+                argument.eq_ignore_ascii_case("/lib")
+                    || argument.eq_ignore_ascii_case("-lib")
+            });
+    let mut output = if is_msvc_lib_mode {
+        Vec::new()
+    } else {
+        let mut injected = manifest
+            .injected_args
+            .get(&ToolKind::Linker)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .map(OsString::from)
+            .collect::<Vec<_>>();
+        injected.extend(
+            manifest
+                .runtime_contract
+                .injected_link_args
+                .iter()
+                .map(OsString::from),
+        );
+        injected
+    };
     output.extend(sanitized);
     Ok(PreparedInvocation {
         arguments: output,
@@ -344,6 +367,18 @@ fn validate_and_sanitize_linker_binding(
             .to_str()
             .context("linker options must be valid UTF-8")?;
         match argument {
+            "-flavor" if index == 0 => {
+                let value = arguments
+                    .get(index + 1)
+                    .and_then(|value| value.to_str())
+                    .context("-flavor requires a UTF-8 LLD flavor")?;
+                ensure_bound_linker_flavor(manifest, value)?;
+                // `bridge.cpp` sets canonical argv[0] (`lld-link` / `ld64.lld` /
+                // `ld.lld`), so stripping the validated leading `-flavor` lets
+                // RCC safely prepend `/libpath:` or runtime arguments ahead of
+                // user arguments without breaking `lldMain`'s argv[1] check.
+                index += 2;
+            }
             "-lto_library" => {
                 let value = arguments
                     .get(index + 1)
@@ -374,8 +409,9 @@ fn validate_and_sanitize_linker_binding(
                 index += 2;
             }
             "-macosx_version_min" => {
-                // Linux-hosted Clang still emits the classic ld64 flag. LLD 22
-                // requires -platform_version. Rewrite to the bound profile values.
+                // Linux-hosted Clang still emits the classic ld64 flag. LLD
+                // requires -platform_version. Accept versions at or above the
+                // bound profile floor.
                 let version = arguments
                     .get(index + 1)
                     .and_then(|value| value.to_str())
@@ -385,13 +421,15 @@ fn validate_and_sanitize_linker_binding(
                     .minimum_os
                     .as_deref()
                     .context("profile has no minimum platform version")?;
-                if normalize_version(version) != normalize_version(minimum) {
-                    bail!("linker -macosx_version_min {version} does not match profile {minimum}");
+                if !is_valid_numeric_version(version)
+                    || !version_le(minimum, version)
+                {
+                    bail!("linker -macosx_version_min {version} is below profile floor {minimum}");
                 }
                 output.push(OsString::from("-platform_version"));
                 output.push(OsString::from("macos"));
-                output.push(OsString::from(minimum));
-                output.push(OsString::from(minimum));
+                output.push(OsString::from(version));
+                output.push(OsString::from(version));
                 index += 2;
             }
             "-syslibroot" => {
@@ -455,14 +493,15 @@ fn validate_and_sanitize_linker_binding(
                     .to_str()
                     .context("SDK platform version must be UTF-8")?;
                 let expected_platform = manifest.profile.os.as_str();
+                let profile_minimum = manifest
+                    .profile
+                    .minimum_os
+                    .as_deref()
+                    .context("profile has no minimum platform version")?;
                 if platform != expected_platform
-                    || normalize_version(minimum)
-                        != normalize_version(
-                            manifest.profile.minimum_os.as_deref().context(
-                                "profile has no minimum platform version",
-                            )?,
-                        )
-                    || !valid_numeric_version(sdk)
+                    || !is_valid_numeric_version(minimum)
+                    || !version_le(profile_minimum, minimum)
+                    || !is_valid_numeric_version(sdk)
                 {
                     bail!("linker platform version is not bound to the selected profile");
                 }
@@ -512,6 +551,12 @@ fn validate_and_sanitize_linker_binding(
                 index += 1;
             }
             _ => {
+                if let Some(machine) = msvc_machine_value(argument) {
+                    ensure_bound_msvc_machine(manifest, machine)?;
+                    output.push(arguments[index].clone());
+                    index += 1;
+                    continue;
+                }
                 validate_direct_linker_arguments(&arguments[index..index + 1])?;
                 output.push(arguments[index].clone());
                 index += 1;
@@ -519,6 +564,69 @@ fn validate_and_sanitize_linker_binding(
         }
     }
     Ok(output)
+}
+
+fn ensure_bound_linker_flavor(
+    manifest: &ViewManifest,
+    flavor: &str,
+) -> Result<()> {
+    let matches_profile = match manifest.profile.linker_flavor {
+        LinkerFlavor::CoffMsvc => flavor.eq_ignore_ascii_case("link"),
+        LinkerFlavor::MachO => {
+            flavor.eq_ignore_ascii_case("darwin")
+                || flavor.eq_ignore_ascii_case("ld64")
+                || flavor.eq_ignore_ascii_case("ld64.lld")
+        }
+        LinkerFlavor::Elf | LinkerFlavor::CoffGnu => {
+            flavor.eq_ignore_ascii_case("gnu")
+                || flavor.eq_ignore_ascii_case("ld")
+                || flavor.eq_ignore_ascii_case("ld.lld")
+        }
+    };
+    if !matches_profile {
+        bail!(
+            "linker flavor {flavor} does not match profile {}",
+            manifest.profile.profile_id
+        );
+    }
+    Ok(())
+}
+
+fn msvc_machine_value(argument: &str) -> Option<&str> {
+    for prefix in ["/machine:", "-machine:"] {
+        if let Some(head) = argument.get(..prefix.len()) {
+            if head.eq_ignore_ascii_case(prefix) {
+                return argument.get(prefix.len()..);
+            }
+        }
+    }
+    None
+}
+
+fn ensure_bound_msvc_machine(
+    manifest: &ViewManifest,
+    machine: &str,
+) -> Result<()> {
+    if manifest.profile.linker_flavor != LinkerFlavor::CoffMsvc {
+        bail!(
+            "linker option /machine:{machine} is only valid for MSVC profiles"
+        );
+    }
+    let matches_profile = match manifest.profile.arch.as_str() {
+        "x86_64" => {
+            machine.eq_ignore_ascii_case("x64")
+                || machine.eq_ignore_ascii_case("amd64")
+        }
+        "aarch64" => machine.eq_ignore_ascii_case("arm64"),
+        _ => false,
+    };
+    if !matches_profile {
+        bail!(
+            "linker machine {machine} does not match profile {}",
+            manifest.profile.arch
+        );
+    }
+    Ok(())
 }
 
 fn ensure_bound_linker_sysroot(
@@ -559,24 +667,6 @@ fn ensure_bound_dynamic_linker(
         bail!("linker dynamic interpreter {value} does not match profile {expected}");
     }
     Ok(())
-}
-
-fn valid_numeric_version(value: &str) -> bool {
-    !value.is_empty()
-        && value.split('.').all(|part| {
-            !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
-        })
-}
-
-fn normalize_version(value: &str) -> Vec<u64> {
-    let mut components = value
-        .split('.')
-        .map(|part| part.parse::<u64>().unwrap_or(u64::MAX))
-        .collect::<Vec<_>>();
-    while components.last() == Some(&0) {
-        components.pop();
-    }
-    components
 }
 
 fn is_link_only_injected_argument(argument: &str) -> bool {
@@ -806,10 +896,68 @@ mod tests {
     }
 
     #[test]
-    fn normalizes_bound_platform_versions() {
-        assert_eq!(normalize_version("11.0.0"), normalize_version("11.0"));
-        assert!(valid_numeric_version("26.5"));
-        assert!(!valid_numeric_version("26.x"));
+    fn validates_bound_platform_versions_above_floor() {
+        assert!(is_valid_numeric_version("26.5"));
+        assert!(!is_valid_numeric_version("26.x"));
+
+        let manifest = test_manifest_for_profile("macos-aarch64");
+
+        let raised = validate_and_sanitize_linker_binding(
+            &manifest,
+            &[
+                OsString::from("-platform_version"),
+                OsString::from("macos"),
+                OsString::from("13.0"),
+                OsString::from("27.0"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            raised,
+            vec![
+                OsString::from("-platform_version"),
+                OsString::from("macos"),
+                OsString::from("13.0"),
+                OsString::from("27.0"),
+            ]
+        );
+
+        let legacy_flag = validate_and_sanitize_linker_binding(
+            &manifest,
+            &[
+                OsString::from("-macosx_version_min"),
+                OsString::from("13.0"),
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            legacy_flag,
+            vec![
+                OsString::from("-platform_version"),
+                OsString::from("macos"),
+                OsString::from("13.0"),
+                OsString::from("13.0"),
+            ]
+        );
+
+        assert!(validate_and_sanitize_linker_binding(
+            &manifest,
+            &[
+                OsString::from("-platform_version"),
+                OsString::from("macos"),
+                OsString::from("10.15"),
+                OsString::from("27.0"),
+            ],
+        )
+        .is_err());
+        assert!(validate_and_sanitize_linker_binding(
+            &manifest,
+            &[
+                OsString::from("-macosx_version_min"),
+                OsString::from("10.15"),
+            ],
+        )
+        .is_err());
     }
 
     #[cfg(unix)]
@@ -880,5 +1028,201 @@ mod tests {
         );
         let plain = vec!["--target=aarch64-apple-darwin".to_string()];
         assert_eq!(scope_runtime_selection_arguments(plain.clone()), plain);
+    }
+
+    fn test_manifest_for_profile(profile_id: &str) -> ViewManifest {
+        use std::collections::{BTreeMap, BTreeSet};
+
+        use rcc_core::{
+            registry,
+            schema::{RuntimeContract, RuntimeOwnership, SCHEMA_VERSION},
+        };
+
+        let profile = registry::resolve_target_profile(profile_id)
+            .unwrap()
+            .clone();
+        ViewManifest {
+            schema_version: SCHEMA_VERSION,
+            identity: "11".repeat(32),
+            controller_build_sha256: "11".repeat(32),
+            controller_sha256: "11".repeat(32),
+            engine_build_id: "llvm-23.1.7-test".into(),
+            pack_sha256: "11".repeat(32),
+            external_sysroot_identity: None,
+            profile: profile.clone(),
+            runtime_contract: RuntimeContract {
+                schema_version: SCHEMA_VERSION,
+                contract_id: "native-rcc-owned".into(),
+                profile_id: profile.profile_id,
+                ownership: RuntimeOwnership::RccOwned,
+                consumer: None,
+                consumer_target: None,
+                consumer_version_requirement: None,
+                component_owners: BTreeMap::new(),
+                injected_link_args: Vec::new(),
+                forbidden_link_args: Vec::new(),
+            },
+            root: "/view".into(),
+            tools: BTreeMap::new(),
+            sysroot: "/sdk".into(),
+            resource_dir: "/view/lib/clang/23".into(),
+            injected_args: BTreeMap::new(),
+            forbidden_env: BTreeSet::new(),
+            overlay_identities: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn windows_msvc_linker_validates_machine_option() {
+        let x64 = test_manifest_for_profile("windows-x86_64-msvc");
+        for accepted in ["/machine:x64", "/MACHINE:AMD64", "-machine:x64"] {
+            let sanitized = validate_and_sanitize_linker_binding(
+                &x64,
+                &[OsString::from(accepted)],
+            )
+            .unwrap();
+            assert_eq!(sanitized, vec![OsString::from(accepted)]);
+        }
+        for rejected in ["/machine:arm64", "/machine:x86", "/machine:"] {
+            assert!(
+                validate_and_sanitize_linker_binding(
+                    &x64,
+                    &[OsString::from(rejected)],
+                )
+                .is_err(),
+                "{rejected}"
+            );
+        }
+
+        let arm64 = test_manifest_for_profile("windows-aarch64-msvc");
+        assert_eq!(
+            validate_and_sanitize_linker_binding(
+                &arm64,
+                &[OsString::from("/machine:arm64")],
+            )
+            .unwrap(),
+            vec![OsString::from("/machine:arm64")]
+        );
+        assert!(validate_and_sanitize_linker_binding(
+            &arm64,
+            &[OsString::from("/machine:x64")],
+        )
+        .is_err());
+
+        let linux = test_manifest_for_profile("linux-x86_64-gnu-glibc217");
+        assert!(validate_and_sanitize_linker_binding(
+            &linux,
+            &[OsString::from("/machine:x64")],
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn windows_msvc_linker_skips_injected_libpaths_in_lib_mode() {
+        let mut manifest = test_manifest_for_profile("windows-x86_64-msvc");
+        manifest
+            .injected_args
+            .insert(ToolKind::Linker, vec!["/libpath:/sdk/um/x64".into()]);
+
+        let normal = prepare_bound_linker_invocation(
+            &manifest,
+            &[OsString::from("/machine:x64"), OsString::from("main.obj")],
+            Path::new("."),
+        )
+        .unwrap();
+        assert_eq!(
+            normal.arguments,
+            vec![
+                OsString::from("/libpath:/sdk/um/x64"),
+                OsString::from("/machine:x64"),
+                OsString::from("main.obj"),
+            ]
+        );
+
+        for lib_flag in ["/lib", "-lib", "/LIB"] {
+            let archive = prepare_bound_linker_invocation(
+                &manifest,
+                &[
+                    OsString::from(lib_flag),
+                    OsString::from("/OUT:foo.lib"),
+                    OsString::from("main.obj"),
+                ],
+                Path::new("."),
+            )
+            .unwrap();
+            assert_eq!(
+                archive.arguments,
+                vec![
+                    OsString::from(lib_flag),
+                    OsString::from("/OUT:foo.lib"),
+                    OsString::from("main.obj"),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn linker_validates_and_strips_matching_leading_flavor() {
+        let mut manifest = test_manifest_for_profile("windows-x86_64-msvc");
+        manifest
+            .injected_args
+            .insert(ToolKind::Linker, vec!["/libpath:/sdk/um/x64".into()]);
+
+        let linked = prepare_bound_linker_invocation(
+            &manifest,
+            &[
+                OsString::from("-flavor"),
+                OsString::from("link"),
+                OsString::from("/NOLOGO"),
+                OsString::from("main.obj"),
+            ],
+            Path::new("."),
+        )
+        .unwrap();
+        assert_eq!(
+            linked.arguments,
+            vec![
+                OsString::from("/libpath:/sdk/um/x64"),
+                OsString::from("/NOLOGO"),
+                OsString::from("main.obj"),
+            ]
+        );
+
+        let archived = prepare_bound_linker_invocation(
+            &manifest,
+            &[
+                OsString::from("-flavor"),
+                OsString::from("link"),
+                OsString::from("/lib"),
+                OsString::from("/OUT:foo.lib"),
+                OsString::from("main.obj"),
+            ],
+            Path::new("."),
+        )
+        .unwrap();
+        assert_eq!(
+            archived.arguments,
+            vec![
+                OsString::from("/lib"),
+                OsString::from("/OUT:foo.lib"),
+                OsString::from("main.obj"),
+            ]
+        );
+
+        for invalid in [
+            vec![OsString::from("-flavor"), OsString::from("gnu")],
+            vec![OsString::from("-flavor")],
+            vec![
+                OsString::from("main.obj"),
+                OsString::from("-flavor"),
+                OsString::from("link"),
+            ],
+        ] {
+            assert!(
+                validate_and_sanitize_linker_binding(&manifest, &invalid)
+                    .is_err(),
+                "{invalid:?}"
+            );
+        }
     }
 }

@@ -48,7 +48,7 @@ script_directory=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 # shellcheck source=lib/posix.sh
 . "$script_directory/lib/posix.sh"
 repository=$(CDPATH= cd -- "$script_directory/.." && pwd)
-if [ ! -d "$stage/lib/clang/22" ]; then
+if [ ! -d "$stage/lib/clang/23" ]; then
     echo "stage directory is missing Clang resources: $stage" >&2
     exit 66
 fi
@@ -123,7 +123,7 @@ builtins_build=${RCC_WINDOWS_COMPILER_RT_BUILD:-$(dirname "$llvm_source")/compil
         "-DCMAKE_RANLIB=$ranlib" \
         -DCMAKE_TRY_COMPILE_TARGET_TYPE=STATIC_LIBRARY \
         -DCOMPILER_RT_DEFAULT_TARGET_ONLY=ON \
-        -DCOMPILER_RT_BAREMETAL_BUILD=ON \
+        -DCOMPILER_RT_BAREMETAL_BUILD=OFF \
         -DCOMPILER_RT_BUILD_BUILTINS=ON \
         -DCOMPILER_RT_BUILD_CRT=OFF \
         -DCOMPILER_RT_BUILD_SANITIZERS=OFF \
@@ -154,14 +154,14 @@ if [ -z "$builtins_archive" ]; then
     find "$builtins_build" -name 'libclang_rt.builtins*' -print >&2 || true
     exit 65
 fi
-mkdir -p "$stage/lib/clang/22/lib/windows"
-cp -L "$builtins_archive" "$stage/lib/clang/22/lib/windows/libclang_rt.builtins-$arch.a"
+mkdir -p "$stage/lib/clang/23/lib/windows"
+cp -L "$builtins_archive" "$stage/lib/clang/23/lib/windows/libclang_rt.builtins-$arch.a"
 cp -L "$builtins_archive" "$sysroot_destination/lib/libclang_rt.builtins-$arch.a"
 
 echo "building libc++ / libc++abi / libunwind for $clang_target"
 cxx_build=${RCC_WINDOWS_LIBCXX_BUILD:-$(dirname "$llvm_source")/libcxx-windows-$arch-gnullvm}
-common_flags="--target=$clang_target --sysroot=$sysroot_native -resource-dir=$stage_native/lib/clang/22 -rtlib=compiler-rt -unwindlib=none -fPIC -funwind-tables -faligned-allocation -nostdinc++"
-c_flags="--target=$clang_target --sysroot=$sysroot_native -resource-dir=$stage_native/lib/clang/22 -rtlib=compiler-rt -unwindlib=none -fPIC -funwind-tables"
+common_flags="--target=$clang_target --sysroot=$sysroot_native -resource-dir=$stage_native/lib/clang/23 -rtlib=compiler-rt -unwindlib=none -fPIC -funwind-tables -faligned-allocation -nostdinc++"
+c_flags="--target=$clang_target --sysroot=$sysroot_native -resource-dir=$stage_native/lib/clang/23 -rtlib=compiler-rt -unwindlib=none -fPIC -funwind-tables"
 (
     unset SDKROOT
     "$cmake_command" \
@@ -282,7 +282,7 @@ test -f "$sysroot_destination/include/c++/v1/iostream"
 test -f "$sysroot_destination/lib/libc++.a"
 test -f "$sysroot_destination/lib/libc++abi.a"
 test -f "$sysroot_destination/lib/libunwind.a"
-test -f "$stage/lib/clang/22/lib/windows/libclang_rt.builtins-$arch.a"
+test -f "$stage/lib/clang/23/lib/windows/libclang_rt.builtins-$arch.a"
 test ! -e "$sysroot_destination/bin"
 
 echo "staged windows $arch gnullvm sysroot at $sysroot_destination"

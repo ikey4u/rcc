@@ -920,7 +920,19 @@ mod tests {
     impl EnvRestore {
         fn set(name: &'static str, value: &Path) -> Self {
             let lock = ENV_LOCK.lock().expect("environment test lock poisoned");
-            let previous = vec![(name, env::var_os(name))];
+            let mut previous = Vec::new();
+            for cleared in [
+                home::HOME_ENV,
+                home::APPLE_SDK_ROOT_ENV,
+                home::WINDOWS_SDK_ROOT_ENV,
+                home::MSVC_TOOLS_ROOT_ENV,
+            ] {
+                previous.push((cleared, env::var_os(cleared)));
+                env::remove_var(cleared);
+            }
+            if !previous.iter().any(|(key, _)| *key == name) {
+                previous.push((name, env::var_os(name)));
+            }
             env::set_var(name, value);
             Self {
                 previous,

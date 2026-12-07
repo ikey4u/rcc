@@ -1,44 +1,42 @@
 # RCC third-party notices
 
-This document describes the native payload currently produced by
-`scripts/build-macos-arm64-release.sh`. Other payloads must provide their own complete component
-inventory and notices.
+This document describes the native payload produced by the release build scripts
+(`scripts/build-linux-x86_64-release.sh`, `scripts/build-macos-arm64-release.sh`,
+and `scripts/build-windows-x64-release.sh`). Other payloads must provide their
+own complete component inventory and notices.
 
-## LLVM Project 22.1.8
+## LLVM Project 23.1.7
 
-The macOS AArch64 RCC release statically links selected components built from
-`llvm-project-22.1.8.src.tar.xz` and carries selected resource files from the official
-`LLVM-22.1.8-macOS-ARM64.tar.xz` release:
+The RCC releases statically link selected components built from
+`llvm-project-23.1.7.src.tar.xz` and stage resource files from the pinned LLVM
+23.1.7 release:
 
-- Clang 22.1.8 C/C++ compiler driver and Clang resource headers;
-- LLD 22.1.8, exposed by RCC as the Mach-O linker `ld64.lld`, the ELF linker
+- Clang 23.1.7 C/C++ compiler driver and Clang resource headers;
+- LLD 23.1.7, exposed by RCC as the Mach-O linker `ld64.lld`, the ELF linker
   `ld.lld`, and the COFF/MinGW linkers `lld-link` / MinGW `ld.lld`;
-- LLVM `llvm-ar` and `llvm-ranlib` 22.1.8;
-- libc++ 22.1.8 headers (macOS pack root plus linux sysroot copies);
+- LLVM `llvm-ar` and `llvm-ranlib` 23.1.7;
+- libc++ 23.1.7 headers (RCC-owned headers plus linux/Windows sysroot copies);
 - linux x86_64 and aarch64 musl/gnu prebuilt `libc++.a` / `libc++abi.a` / `libunwind.a`
-  compiled from the same pinned LLVM 22.1.8 source against each sysroot;
+  compiled from the same pinned LLVM 23.1.7 source against each sysroot;
 - Windows gnu/gnullvm prebuilt `libc++.a` / `libc++abi.a` / `libunwind.a` and
-  compiler-rt builtins for `x86_64` and `aarch64` MinGW targets;
-- compiler-rt 22.1.8 runtime artifacts carried in the Clang resource directory.
+  compiler-rt builtins for `x86_64` and `aarch64` MinGW targets, plus Windows
+  MSVC `clang_rt.builtins-x86_64.lib` from `clang+llvm-23.1.7-x86_64-pc-windows-msvc.tar.zst`;
+- compiler-rt 23.1.7 runtime artifacts carried in the Clang resource directory.
 
 Upstream project: <https://github.com/llvm/llvm-project>
 
-Release tag: `llvmorg-22.1.8`
+Release tag: `llvmorg-23.1.7`
 
-Upstream commit: `ca7933e47d3a3451d81e72ac174dcb5aa28b59d1`
-
-Source archive SHA-256: `922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888`
-
-Bootstrap/resource archive SHA-256: `f260f4f7c0d430828a81ae8a3826a1d63fc0963ec2459489308cc23b1f7eab4f`
+Source archive SHA-256: `dad1251bcc0b96000c6dc68097b571b7de9794cb77c30c0adbd35d297de6923c`
 
 License: Apache License 2.0 with LLVM Exceptions
 (`Apache-2.0 WITH LLVM-exception`).
 
 The full upstream license is copied into every generated payload at
 `licenses/LLVM-LICENSE.TXT`. An embedded-payload RCC release prints it after this notice via
-`rcc licenses`. Source URL, digest, attestation URL, repository revision and workflow identity are
-also recorded in `toolchains/llvm-22.1.8-macos-arm64.lock.json` and
-`toolchains/llvm-project-22.1.8-source.lock.json`; both are included in the resource payload.
+`rcc licenses`. Source URL, digest, attestation URL, and tag identity are
+recorded in `toolchains/llvm-project-23.1.7-source.lock.json` and included in the
+resource payload.
 
 RCC applies the pinned patch `scripts/patches/clang-integrated-cc1-multijob.patch` to Clang's driver
 library so compile-and-link frontend work remains inside the statically integrated engine. The
@@ -46,13 +44,16 @@ patch SHA-256 and purpose are recorded in the source lock file. Resource files a
 without source modification. Upstream symbolic-link aliases are dereferenced into ordinary files
 because RCC packs reject symbolic links and bind each payload file to a digest.
 
+LLVM 23.1.7 natively supports `arm64e.x1` slices in `lib/TextAPI`, allowing `ld64.lld` to parse
+system `.tbd` stubs from the macOS 27 SDK without an external backport patch.
+
 ## musl 1.2.5
 
 The macOS AArch64 RCC release also carries hermetic
 `linux-x86_64-musl-static` and `linux-aarch64-musl-static` sysroots built from
 the official `musl-1.2.5.tar.gz` release, plus `compiler-rt` builtins and CRT
 objects (`clang_rt.crtbegin` / `clang_rt.crtend`) for each musl triple built
-from the same pinned LLVM 22.1.8 source archive.
+from the same pinned LLVM 23.1.7 source archive.
 
 Upstream project: <https://musl.libc.org/>
 
@@ -95,7 +96,7 @@ License: LGPL-2.1-or-later AND GPL-2.0-or-later (glibc); GPL-2.0-only
 The macOS, Linux, and Windows RCC releases may also carry hermetic Windows sysroots built
 from `mingw-w64-v12.0.0.tar.bz2`: headers, CRT (UCRT for gnullvm, MSVCRT for
 gnu), and static winpthreads. compiler-rt builtins, libunwind, and libc++ for
-those targets are built from the same pinned LLVM 22.1.8 source. GNU-named
+those targets are built from the same pinned LLVM 23.1.7 source. GNU-named
 linker scripts (`libgcc.a`, `libstdc++.a`) in the gnu profile point at those
 LLVM archives; the pack does not include `gcc.exe`.
 

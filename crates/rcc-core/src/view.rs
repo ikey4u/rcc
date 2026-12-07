@@ -529,7 +529,8 @@ impl ViewMaterializer {
         let temporary =
             create_unique_dir(&self.cache_root.join("tmp"), ".view")?;
         let mut cleanup = DirectoryCleanup::new(temporary.clone());
-        let extracted = extract_pack_into(pack_path, &temporary, Some(keep_ref))?;
+        let extracted =
+            extract_pack_into(pack_path, &temporary, Some(keep_ref))?;
         ensure!(
             extracted.sha256 == pack.sha256
                 && extracted.manifest == pack.manifest,
@@ -949,9 +950,11 @@ fn validate_materialized_view(
         "materialized CMake toolchain does not match the view"
     );
 
-    for file in pack_manifest.files.iter().filter(|file| {
-        file.executable && keep.is_none_or(|k| k(&file.path))
-    }) {
+    for file in pack_manifest
+        .files
+        .iter()
+        .filter(|file| file.executable && keep.is_none_or(|k| k(&file.path)))
+    {
         let path = actual_root.join(&file.path);
         let digest = file_sha256(&path)?;
         ensure!(
@@ -1235,10 +1238,10 @@ mod tests {
     fn fixture(temporary: &Path) -> Fixture {
         let source = temporary.join("source");
         fs::create_dir_all(source.join("sysroot")).unwrap();
-        fs::create_dir_all(source.join("lib/clang/22")).unwrap();
+        fs::create_dir_all(source.join("lib/clang/23")).unwrap();
         fs::create_dir_all(source.join("lib/c++/v1")).unwrap();
         fs::write(source.join("sysroot/.keep"), b"sysroot").unwrap();
-        fs::write(source.join("lib/clang/22/.keep"), b"resource").unwrap();
+        fs::write(source.join("lib/clang/23/.keep"), b"resource").unwrap();
         fs::write(source.join("lib/c++/v1/.keep"), b"cxx").unwrap();
 
         let profile = registry::builtin_target_profiles()[0].clone();
@@ -1328,7 +1331,7 @@ mod tests {
             tools,
             sysroot: root.join("sysroot").to_string_lossy().into_owned(),
             resource_dir: root
-                .join("lib/clang/22")
+                .join("lib/clang/23")
                 .to_string_lossy()
                 .into_owned(),
             injected_args: BTreeMap::new(),
@@ -1352,7 +1355,7 @@ mod tests {
         view.sysroot =
             bound_root.join("sysroot").to_string_lossy().into_owned();
         view.resource_dir = bound_root
-            .join("lib/clang/22")
+            .join("lib/clang/23")
             .to_string_lossy()
             .into_owned();
         view.identity = bound_identity;
@@ -1415,7 +1418,7 @@ mod tests {
                 .unwrap();
         }
 
-        let resource = first.root.join("lib/clang/22/.keep");
+        let resource = first.root.join("lib/clang/23/.keep");
         let mut permissions = fs::metadata(&resource).unwrap().permissions();
         #[cfg(unix)]
         {
@@ -1432,7 +1435,7 @@ mod tests {
             .unwrap();
         assert!(!repaired.reused);
         assert_eq!(
-            fs::read(repaired.root.join("lib/clang/22/.keep")).unwrap(),
+            fs::read(repaired.root.join("lib/clang/23/.keep")).unwrap(),
             b"resource"
         );
         assert!(cached_controller_is_valid(
